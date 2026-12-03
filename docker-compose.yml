@@ -19,10 +19,15 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    # .env.example provides safe placeholder defaults (AUTH_STUB_MODE=true
+    # etc). ./backend/.env, if present (gitignored, not committed), loads
+    # after it and overrides with real secrets for local dev.
     env_file:
       - ./backend/.env.example
+      - path: ./backend/.env
+        required: false
     environment:
-      DATABASE_URL: postgresql+psycopg2://pizza:pizza@db:5432/pizza_tracker
+      DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
     ports:
       - "8000:8000"
     depends_on:
@@ -34,8 +39,12 @@ services:
   frontend:
     build: ./frontend
     restart: unless-stopped
+    # Same pattern as the backend: .env.local (gitignored) overrides
+    # .env.example's placeholders with real Auth0 secrets, if present.
     env_file:
       - ./frontend/.env.example
+      - path: ./frontend/.env.local
+        required: false
     environment:
       # Browser-side fetches go through the host-mapped port.
       NEXT_PUBLIC_API_URL: http://localhost:8000
