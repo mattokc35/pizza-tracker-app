@@ -1,0 +1,125 @@
+"""Auth0 JWT verification — structured to be a drop-in once real Auth0
+credentials are configured.
+
+Until then (``settings.auth_stub_mode`` is True, the default), this module
+skips real JWT verification and returns a mock set of claims so the rest of
+the app (routers, get_or_create current user, etc.) can be built and tested
+against the final shape of the integration.
+
+To go live with real Auth0:
+1. Create an Auth0 tenant + API (audience) + application.
+2. Set AUTH0_DOMAIN / AUTH0_AUDIENCE (and AUTH_STUB_MODE=false) in the
+   environment.
+3. Nothing else needs to change: ``get_current_user`` already fetches the
+   JWKS from ``https://{AUTH0_DOMAIN}/.well-known/jwks.json``, verifies the
+   token's signature/issuer/audience, and extracts the ``sub``/``email``
+   claims used to look up or create the local ``User`` row.
+"""
+from functools import lru_cache
+
+import httpx
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import jwt
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.models import User
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+# Mock claims used when AUTH_STUB_MODE is enabled (no real Auth0 tenant yet).
+STUB_CLAIMS = {
+    "sub": "auth0|stub-user-0001",
+    "email": "stub.user@example.com",
+    "username": "stub_user",
+}
+
+
+@lru_cache
+def _get_jwks() -> dict:
+    """Fetch (and cache) the Auth0 tenant's JSON Web Key Set."""
+    url = f"https://{settings.auth0_domain}/.well-known/jwks.json"
+    response = httpx.get(url, timeout=5.0)
+    response.raise_for_status()
+    return response.json()
+
+
+def _verify_token(token: str) -> dict:
+    """Verify a real Auth0-issued JWT and return its claims."""
+    try:
+        jwks = _get_jwks()
+        unverified_header = jwt.get_unverified_header(token)
+        rsa_key = {}
+        for key in jwks.get("keys", []):
+            if key.get("kid") == unverified_header.get("kid"):
+                rsa_key = {
+                    "kty": key["kty"],
+                    "kid": key["kid"],
+                    "use": key["use"],
+                    "n": key["n"],
+                    "e": key["e"],
+                }
+        if not rsa_key:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unable to find appropriate JWKS key",
+            )
+        claims = jwt.decode(
+            token,
+            rsa_key,
+            algorithms=["RS256"],
+            audience=settings.auth0_audience,
+            issuer=f"https://{settings.auth0_domain}/",
+        )
+        return claims
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - surface as 401
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid token: {exc}",
+        ) from exc
+
+
+def get_current_claims(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+) -> dict:
+    """Return the verified JWT claims (or stub claims in AUTH_STUB_MODE)."""
+    if settings.auth_stub_mode:
+        return STUB_CLAIMS
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing bearer token",
+        )
+    return _verify_token(credentials.credentials)
+
+
+def get_or_create_current_user(
+    claims: dict = Depends(get_current_claims),
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve the DB ``User`` row for the current request, creating it on
+    first sight (e.g. a brand new Auth0 login)."""
+    sub = claims["sub"]
+    user = db.query(User).filter(User.auth0_sub == sub).one_or_none()
+    if user is not None:
+        return user
+
+    email = claims.get("email", f"{sub}@example.com")
+    username = claims.get("username") or email.split("@")[0]
+
+    # Ensure username/email uniqueness even if derived values collide.
+    base_username = username
+    suffix = 1
+    while db.query(User).filter(User.username == username).one_or_none():
+        suffix += 1
+        username = f"{base_username}{suffix}"
+
+    user = User(auth0_sub=sub, username=username, email=email)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
