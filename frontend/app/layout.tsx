@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { UserProvider } from "@auth0/nextjs-auth0/client";
+import { Auth0Provider } from "@auth0/nextjs-auth0/client";
 import { NavAuth } from "@/components/NavAuth";
 import "./globals.css";
 
@@ -16,7 +16,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased bg-gray-50 text-gray-900">
-        <UserProvider>
+        <Auth0Provider>
           <header className="border-b bg-white">
             <nav className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-4">
               <a href="/" className="font-semibold text-lg">
@@ -29,7 +29,7 @@ export default function RootLayout({
             </nav>
           </header>
           <main className="max-w-3xl mx-auto px-4 py-6">{children}</main>
-        </UserProvider>
+        </Auth0Provider>
       </body>
     </html>
   );

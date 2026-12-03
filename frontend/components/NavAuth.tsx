@@ -17,7 +17,7 @@ export function NavAuth() {
   if (user) {
     return (
       <a
-        href="/api/auth/logout"
+        href="/auth/logout"
         className="ml-auto text-sm text-blue-600 hover:underline"
       >
         Log out ({user.email ?? user.name})
@@ -26,7 +26,7 @@ export function NavAuth() {
   }
 
   return (
-    <a href="/api/auth/login" className="ml-auto text-sm text-blue-600 hover:underline">
+    <a href="/auth/login" className="ml-auto text-sm text-blue-600 hover:underline">
       Log in
     </a>
   );

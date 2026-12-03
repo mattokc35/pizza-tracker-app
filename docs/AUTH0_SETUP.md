@@ -12,7 +12,7 @@ actual access token (JWT) to test against the FastAPI backend directly
    Application" → pick **Next.js** as the framework (or just "Other").
    - Note the **Domain** (e.g. `dev-abc123.us.auth0.com`), **Client ID**,
      and **Client Secret** on the app's "Settings" tab.
-   - Set **Allowed Callback URLs**: `http://localhost:3000/api/auth/callback`
+   - Set **Allowed Callback URLs**: `http://localhost:3000/auth/callback`
    - Set **Allowed Logout URLs**: `http://localhost:3000`
 3. **Applications → APIs → Create API**:
    - Name: `Pizza Tracker API`
@@ -30,12 +30,12 @@ AUTH0_DOMAIN=dev-abc123.us.auth0.com
 AUTH0_AUDIENCE=https://pizza-tracker-api
 AUTH_STUB_MODE=false
 
-# frontend/.env.local
-AUTH0_SECRET=<openssl rand -hex 32>
-AUTH0_BASE_URL=http://localhost:3000
-AUTH0_ISSUER_BASE_URL=https://dev-abc123.us.auth0.com
+# frontend/.env.local (Auth0 Next.js SDK v4)
+APP_BASE_URL=http://localhost:3000
+AUTH0_DOMAIN=dev-abc123.us.auth0.com
 AUTH0_CLIENT_ID=<from step 2>
 AUTH0_CLIENT_SECRET=<from step 2>
+AUTH0_SECRET=<openssl rand -hex 32>
 ```
 
 ## 2. Get a real user access token the "real" way (via the app)
@@ -43,22 +43,20 @@ AUTH0_CLIENT_SECRET=<from step 2>
 Once the env vars above are set and you run `docker compose up` (or
 `npm run dev` / `uvicorn ...`):
 
-1. Visit `http://localhost:3000/api/auth/login` → log in via Auth0
+1. Visit `http://localhost:3000/auth/login` → log in via Auth0
    (email/password or Google) → you're redirected back with a session
    cookie.
-2. Visit `http://localhost:3000/api/auth/me` → returns your Auth0 profile
+2. Visit `http://localhost:3000/auth/profile` → returns your Auth0 profile
    as JSON (confirms login worked).
 3. To get the raw **access token** for calling the backend directly,
-   visit `http://localhost:3000/api/token` (a ready-made dev-only route at
-   `frontend/app/api/token/route.ts`) after logging in — it returns
-   `{ "accessToken": "..." }`. Then test the backend directly:
+   visit `http://localhost:3000/auth/access-token` after logging in — the
+   v4 SDK's middleware (`frontend/middleware.ts`) mounts this route
+   automatically; it returns the token as JSON. Then test the backend
+   directly:
 
    ```bash
    curl -H "Authorization: Bearer <accessToken>" http://localhost:8000/me
    ```
-
-   Remove `app/api/token/route.ts` before deploying anywhere real; it's a
-   debugging aid only.
 
 ## 3. Get a token quickly without the frontend (client_credentials, for API-only smoke tests)
 

@@ -2,7 +2,8 @@
  * Thin fetch wrapper for talking to the FastAPI backend.
  *
  * TODO(auth0): once real Auth0 credentials exist, attach the user's access
- * token (from `getAccessToken` in `lib/auth0.ts`) as an `Authorization:
+ * token (from `auth0.getAccessToken()` in `lib/auth0.ts`) as an
+ * `Authorization:
  * Bearer <token>` header on every request below so the backend can verify
  * it via JWKS instead of running in AUTH_STUB_MODE.
  */
