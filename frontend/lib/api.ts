@@ -1,11 +1,12 @@
 /**
  * Thin fetch wrapper for talking to the FastAPI backend.
  *
- * TODO(auth0): once real Auth0 credentials exist, attach the user's access
- * token (from `auth0.getAccessToken()` in `lib/auth0.ts`) as an
- * `Authorization:
- * Bearer <token>` header on every request below so the backend can verify
- * it via JWKS instead of running in AUTH_STUB_MODE.
+ * Attaches the logged-in user's Auth0 access token (a JWT, since
+ * `lib/auth0.ts` requests the `AUTH0_AUDIENCE` audience) as an
+ * `Authorization: Bearer <token>` header so the backend can verify it via
+ * JWKS (see `backend/app/auth.py`) instead of running in AUTH_STUB_MODE.
+ * If there's no active session, the request is sent without the header —
+ * the backend stays in its stubbed/mock-user mode until real auth is live.
  */
 // Server Components (e.g. the pizzeria list/detail pages) run this code
 // inside the frontend container, where "localhost" refers to that
@@ -25,11 +26,35 @@ function resolveBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 }
 
+async function getAuthHeader(): Promise<Record<string, string>> {
+  try {
+    if (typeof window === "undefined") {
+      // Server Components / Server Actions: read the session cookie directly.
+      const { auth0 } = await import("./auth0");
+      const { token } = await auth0.getAccessToken();
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    }
+    // Client Components: ask the same-origin Next.js route (mounted by
+    // middleware.ts) for the token; it reads the httpOnly session cookie
+    // server-side and returns it as JSON.
+    const res = await fetch("/auth/access-token", { credentials: "include" });
+    if (!res.ok) return {};
+    const { token } = await res.json();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    // Not logged in, or Auth0 isn't fully configured yet — fall back to an
+    // unauthenticated request.
+    return {};
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeader = await getAuthHeader();
   const res = await fetch(`${resolveBaseUrl()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeader,
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
