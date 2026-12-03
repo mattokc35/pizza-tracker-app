@@ -1,0 +1,135 @@
+/**
+ * Thin fetch wrapper for talking to the FastAPI backend.
+ *
+ * TODO(auth0): once real Auth0 credentials exist, attach the user's access
+ * token (from `getAccessToken` in `lib/auth0.ts`) as an `Authorization:
+ * Bearer <token>` header on every request below so the backend can verify
+ * it via JWKS instead of running in AUTH_STUB_MODE.
+ */
+// Server Components (e.g. the pizzeria list/detail pages) run this code
+// inside the frontend container, where "localhost" refers to that
+// container itself — not the backend container. `API_URL` (server-only,
+// set to the `backend` service name in docker-compose.yml) is used there.
+// Client components (e.g. the "Add Pizzeria"/rating forms) run in the
+// browser, where only `NEXT_PUBLIC_API_URL` (pointing at the host-mapped
+// port) is reachable.
+function resolveBaseUrl(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.API_URL ??
+      process.env.NEXT_PUBLIC_API_URL ??
+      "http://localhost:8000"
+    );
+  }
+  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${resolveBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Request to ${path} failed (${res.status}): ${body}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface Pizzeria {
+  id: string;
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PizzeriaList {
+  items: Pizzeria[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface Slice {
+  id: string;
+  pizzeria_id: string;
+  style_name: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  average_rating: number | null;
+}
+
+export interface PizzeriaDetail extends Pizzeria {
+  average_rating: number | null;
+  slices: Slice[];
+}
+
+export interface RatingInput {
+  crust_flavor: number;
+  crust_texture: number;
+  crust_consistency: number;
+  char_bake_level: number;
+  chew_crispiness_balance: number;
+  sauce_flavor: number;
+  sauce_viscosity: number;
+  sauce_sweetness_acidity: number;
+  sauce_amount: number;
+  cheese_quality: number;
+  cheese_distribution: number;
+  cheese_grease_level: number;
+  cheese_browning: number;
+  value: number;
+  ingredient_quality: number;
+  freshness: number;
+  slice_size: number;
+  serving_temperature: number;
+  crust_topping_ratio: number;
+  reheat_quality?: number | null;
+  speed_of_service?: number | null;
+  notes?: string | null;
+}
+
+export function listPizzerias(page = 1, pageSize = 20) {
+  return request<PizzeriaList>(
+    `/pizzerias?page=${page}&page_size=${pageSize}`
+  );
+}
+
+export function getPizzeria(id: string) {
+  return request<PizzeriaDetail>(`/pizzerias/${id}`);
+}
+
+export function createPizzeria(input: {
+  name: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+}) {
+  return request<Pizzeria>(`/pizzerias`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createSlice(pizzeriaId: string, styleName: string) {
+  return request<Slice>(`/pizzerias/${pizzeriaId}/slices`, {
+    method: "POST",
+    body: JSON.stringify({ style_name: styleName }),
+  });
+}
+
+export function submitRating(sliceId: string, input: RatingInput) {
+  return request(`/slices/${sliceId}/ratings`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

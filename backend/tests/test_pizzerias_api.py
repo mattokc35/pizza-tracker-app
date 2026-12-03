@@ -1,0 +1,63 @@
+"""API endpoint test for the pizzerias router."""
+
+
+def test_create_and_list_pizzerias(client):
+    create_resp = client.post(
+        "/pizzerias",
+        json={"name": "Lucali", "address": "575 Henry St, Brooklyn, NY"},
+    )
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    assert created["name"] == "Lucali"
+    assert created["lat"] is None
+
+    list_resp = client.get("/pizzerias")
+    assert list_resp.status_code == 200
+    body = list_resp.json()
+    assert body["total"] == 1
+    assert body["items"][0]["name"] == "Lucali"
+
+
+def test_get_pizzeria_detail_includes_computed_average_rating(client):
+    pizzeria_id = client.post("/pizzerias", json={"name": "Di Fara"}).json()["id"]
+    slice_id = client.post(
+        f"/pizzerias/{pizzeria_id}/slices", json={"style_name": "Classic"}
+    ).json()["id"]
+
+    rating_payload = {
+        "crust_flavor": 5,
+        "crust_texture": 5,
+        "crust_consistency": 5,
+        "char_bake_level": 5,
+        "chew_crispiness_balance": 5,
+        "sauce_flavor": 5,
+        "sauce_viscosity": 5,
+        "sauce_sweetness_acidity": 5,
+        "sauce_amount": 5,
+        "cheese_quality": 5,
+        "cheese_distribution": 5,
+        "cheese_grease_level": 5,
+        "cheese_browning": 5,
+        "value": 5,
+        "ingredient_quality": 5,
+        "freshness": 5,
+        "slice_size": 5,
+        "serving_temperature": 5,
+        "crust_topping_ratio": 5,
+    }
+    rating_resp = client.post(f"/slices/{slice_id}/ratings", json=rating_payload)
+    assert rating_resp.status_code == 201
+
+    detail_resp = client.get(f"/pizzerias/{pizzeria_id}")
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["average_rating"] == 5.0
+    assert len(detail["slices"]) == 1
+    assert detail["slices"][0]["average_rating"] == 5.0
+
+
+def test_get_me_returns_stub_user(client):
+    resp = client.get("/me")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["username"] == "stub_user"

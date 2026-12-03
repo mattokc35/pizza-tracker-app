@@ -1,0 +1,24 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.routers import me, pizzerias, ratings, slices
+
+app = FastAPI(title="Pizza Tracker API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # TODO: restrict to the real frontend origin in prod
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(me.router)
+app.include_router(pizzerias.router)
+app.include_router(slices.router)
+app.include_router(ratings.router)
+
+
+@app.get("/health", tags=["health"])
+def health_check():
+    return {"status": "ok"}
