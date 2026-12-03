@@ -48,26 +48,17 @@ Once the env vars above are set and you run `docker compose up` (or
    cookie.
 2. Visit `http://localhost:3000/api/auth/me` → returns your Auth0 profile
    as JSON (confirms login worked).
-3. To get the raw **access token** server-side for calling the backend,
-   use the SDK's `getAccessToken()` inside a Route Handler, e.g.:
-
-   ```ts
-   // app/api/token/route.ts (temporary debug route — remove when done)
-   import { getAccessToken } from "@auth0/nextjs-auth0";
-   import { NextResponse } from "next/server";
-
-   export async function GET(req: Request) {
-     const { accessToken } = await getAccessToken(req as any, NextResponse.next());
-     return NextResponse.json({ accessToken });
-   }
-   ```
-
-   Visit `http://localhost:3000/api/token` after logging in to copy the
-   token, then test the backend directly:
+3. To get the raw **access token** for calling the backend directly,
+   visit `http://localhost:3000/api/token` (a ready-made dev-only route at
+   `frontend/app/api/token/route.ts`) after logging in — it returns
+   `{ "accessToken": "..." }`. Then test the backend directly:
 
    ```bash
    curl -H "Authorization: Bearer <accessToken>" http://localhost:8000/me
    ```
+
+   Remove `app/api/token/route.ts` before deploying anywhere real; it's a
+   debugging aid only.
 
 ## 3. Get a token quickly without the frontend (client_credentials, for API-only smoke tests)
 
