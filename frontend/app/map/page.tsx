@@ -2,11 +2,12 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import type { PizzeriaMapHandle } from "@/components/PizzeriaMap";
 import { NearMeButton, type Coordinates } from "@/components/NearMeButton";
 import { listPizzerias, listPizzeriasNear, type Pizzeria } from "@/lib/api";
-import { formatDistance } from "@/lib/format";
+import { formatAverageRating, formatDistance } from "@/lib/format";
 
 // Leaflet touches `window` on import, so the map must never render during
 // SSR/static generation.
@@ -26,6 +27,10 @@ export default function MapPage() {
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isNearMeMode, setIsNearMeMode] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const mapRef = useRef<PizzeriaMapHandle | null>(null);
+  const listItemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
 
   useEffect(() => {
     listPizzerias(1, 100)
@@ -49,6 +54,21 @@ export default function MapPage() {
     }
   }
 
+  // Pin clicked on the map: highlight + scroll to the matching list item.
+  function handleSelectOnMap(id: string) {
+    setSelectedId(id);
+    listItemRefs.current.get(id)?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  }
+
+  // List item clicked: highlight it and pan the map to/open its pin's popup.
+  function handleSelectFromList(id: string) {
+    setSelectedId(id);
+    mapRef.current?.focusPizzeria(id);
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -65,18 +85,38 @@ export default function MapPage() {
         </p>
       )}
 
-      <PizzeriaMap pizzerias={pizzerias} userLocation={userLocation} />
+      <PizzeriaMap
+        ref={mapRef}
+        pizzerias={pizzerias}
+        userLocation={userLocation}
+        selectedId={selectedId}
+        onSelectPizzeria={handleSelectOnMap}
+      />
 
       <ul className="space-y-2">
         {pizzerias.map((p) => (
-          <li key={p.id} className="border rounded p-3 bg-white">
+          <li
+            key={p.id}
+            ref={(el) => {
+              if (el) listItemRefs.current.set(p.id, el);
+              else listItemRefs.current.delete(p.id);
+            }}
+            className={`border rounded p-3 bg-white cursor-pointer transition-colors ${
+              selectedId === p.id ? "border-blue-500 ring-2 ring-blue-200" : ""
+            }`}
+            onClick={() => handleSelectFromList(p.id)}
+          >
             <Link
               href={`/pizzerias/${p.id}`}
               className="font-medium text-blue-700 hover:underline"
+              onClick={(e) => e.stopPropagation()}
             >
               {p.name}
             </Link>
             {p.address && <p className="text-sm text-gray-500">{p.address}</p>}
+            <p className="text-sm text-gray-500">
+              {formatAverageRating(p.average_rating)}
+            </p>
             {p.distance_miles != null && (
               <p className="text-sm text-gray-400">
                 {formatDistance(p.distance_miles)}

@@ -83,6 +83,43 @@ def test_get_pizzeria_detail_includes_computed_average_rating(client):
     assert detail["slices"][0]["average_rating"] == 5.0
 
 
+def test_list_pizzerias_includes_average_rating(client):
+    rated_id = client.post("/pizzerias", json={"name": "Di Fara"}).json()["id"]
+    unrated_id = client.post("/pizzerias", json={"name": "Unrated Pizza"}).json()["id"]
+    slice_id = client.post(
+        f"/pizzerias/{rated_id}/slices", json={"style_name": "Classic"}
+    ).json()["id"]
+    rating_payload = {
+        "crust_flavor": 4,
+        "crust_texture": 4,
+        "crust_consistency": 4,
+        "char_bake_level": 4,
+        "chew_crispiness_balance": 4,
+        "sauce_flavor": 4,
+        "sauce_viscosity": 4,
+        "sauce_sweetness_acidity": 4,
+        "sauce_amount": 4,
+        "cheese_quality": 4,
+        "cheese_distribution": 4,
+        "cheese_grease_level": 4,
+        "cheese_browning": 4,
+        "value": 4,
+        "ingredient_quality": 4,
+        "freshness": 4,
+        "slice_size": 4,
+        "serving_temperature": 4,
+        "crust_topping_ratio": 4,
+    }
+    rating_resp = client.post(f"/slices/{slice_id}/ratings", json=rating_payload)
+    assert rating_resp.status_code == 201
+
+    resp = client.get("/pizzerias")
+    assert resp.status_code == 200
+    items_by_id = {item["id"]: item for item in resp.json()["items"]}
+    assert items_by_id[rated_id]["average_rating"] == 4.0
+    assert items_by_id[unrated_id]["average_rating"] is None
+
+
 def test_get_me_returns_stub_user(client):
     resp = client.get("/me")
     assert resp.status_code == 200

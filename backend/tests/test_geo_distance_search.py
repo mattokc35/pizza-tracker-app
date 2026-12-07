@@ -75,3 +75,41 @@ def test_plain_list_without_lat_lng_unaffected(client):
     assert resp.status_code == 200
     body = resp.json()
     assert body["items"][0]["distance_miles"] is None
+
+
+def test_near_me_search_includes_average_rating(client):
+    pizzeria = _create_pizzeria(client, "Near Rated Pizza", 40.76, -73.9855)
+    slice_id = client.post(
+        f"/pizzerias/{pizzeria['id']}/slices", json={"style_name": "Classic"}
+    ).json()["id"]
+    rating_payload = {
+        "crust_flavor": 3,
+        "crust_texture": 3,
+        "crust_consistency": 3,
+        "char_bake_level": 3,
+        "chew_crispiness_balance": 3,
+        "sauce_flavor": 3,
+        "sauce_viscosity": 3,
+        "sauce_sweetness_acidity": 3,
+        "sauce_amount": 3,
+        "cheese_quality": 3,
+        "cheese_distribution": 3,
+        "cheese_grease_level": 3,
+        "cheese_browning": 3,
+        "value": 3,
+        "ingredient_quality": 3,
+        "freshness": 3,
+        "slice_size": 3,
+        "serving_temperature": 3,
+        "crust_topping_ratio": 3,
+    }
+    rating_resp = client.post(f"/slices/{slice_id}/ratings", json=rating_payload)
+    assert rating_resp.status_code == 201
+
+    resp = client.get(
+        "/pizzerias",
+        params={"lat": ORIGIN_LAT, "lng": ORIGIN_LNG, "radius_miles": 20},
+    )
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert items[0]["average_rating"] == 3.0

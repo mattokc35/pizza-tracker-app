@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_or_create_current_user
 from app.crud import (
+    compute_average_ratings_for_pizzerias,
     compute_pizzeria_average_rating,
     compute_slice_average_rating,
     list_pizzerias_near,
@@ -73,13 +74,20 @@ def list_pizzerias(
         return PizzeriaListOut(items=items, total=total, page=page, page_size=page_size)
 
     total = db.query(Pizzeria).count()
-    items = (
+    pizzerias = (
         db.query(Pizzeria)
         .order_by(Pizzeria.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
     )
+    ratings = compute_average_ratings_for_pizzerias(db, [p.id for p in pizzerias])
+    items = [
+        PizzeriaOut.model_validate(p).model_copy(
+            update={"average_rating": ratings.get(p.id)}
+        )
+        for p in pizzerias
+    ]
     return PizzeriaListOut(items=items, total=total, page=page, page_size=page_size)
 
 
