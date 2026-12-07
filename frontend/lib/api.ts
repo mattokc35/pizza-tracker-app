@@ -77,6 +77,10 @@ export interface Pizzeria {
   updated_at: string;
   // Populated only by listPizzeriasNear (a "near me" geo-distance search).
   distance_miles?: number | null;
+  // Computed from all ratings across the pizzeria's slices; null if unrated.
+  // Returned by both listPizzerias and listPizzeriasNear so the map view
+  // can show a rating badge per pin without a per-pizzeria detail fetch.
+  average_rating: number | null;
 }
 
 export interface PizzeriaList {
@@ -97,7 +101,6 @@ export interface Slice {
 }
 
 export interface PizzeriaDetail extends Pizzeria {
-  average_rating: number | null;
   slices: Slice[];
 }
 

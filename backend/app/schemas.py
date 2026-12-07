@@ -47,6 +47,10 @@ class PizzeriaOut(BaseModel):
     # Populated only when the list was fetched via a "near me" geo-distance
     # search (lat/lng/radius_miles query params on GET /pizzerias).
     distance_miles: Optional[float] = None
+    # Populated on every GET /pizzerias (list + near-me) response so the map
+    # view can show a rating badge per pin without an extra round trip per
+    # pizzeria. None means no ratings yet.
+    average_rating: Optional[float] = None
 
 
 class PizzeriaListOut(BaseModel):
@@ -57,7 +61,6 @@ class PizzeriaListOut(BaseModel):
 
 
 class PizzeriaDetailOut(PizzeriaOut):
-    average_rating: Optional[float] = None
     slices: list["SliceOut"] = Field(default_factory=list)
 
 

@@ -6,6 +6,15 @@ export function formatAverageRating(average: number | null | undefined): string 
   return `${average.toFixed(1)} / 5`;
 }
 
+/** Short label for map pin badges, where "No ratings yet" doesn't fit.
+ * Pure formatting helper, tested in __tests__/format.test.ts */
+export function formatRatingBadge(average: number | null | undefined): string {
+  if (average === null || average === undefined) {
+    return "New";
+  }
+  return average.toFixed(1);
+}
+
 /** Pure formatting helper, tested in __tests__/format.test.ts */
 export function formatDistance(miles: number | null | undefined): string {
   if (miles === null || miles === undefined) {

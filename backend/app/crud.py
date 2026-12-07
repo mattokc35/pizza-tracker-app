@@ -19,7 +19,11 @@ from app.models import ALL_RATING_FIELDS, REQUIRED_RATING_FIELDS, Pizzeria, Rati
 MILES_TO_METERS = 1609.344
 
 
-def _pizzeria_to_dict(pizzeria: Pizzeria, distance_miles: float | None = None) -> dict:
+def _pizzeria_to_dict(
+    pizzeria: Pizzeria,
+    distance_miles: float | None = None,
+    average_rating: float | None = None,
+) -> dict:
     return {
         "id": pizzeria.id,
         "name": pizzeria.name,
@@ -30,6 +34,7 @@ def _pizzeria_to_dict(pizzeria: Pizzeria, distance_miles: float | None = None) -
         "created_at": pizzeria.created_at,
         "updated_at": pizzeria.updated_at,
         "distance_miles": distance_miles,
+        "average_rating": average_rating,
     }
 
 
@@ -85,7 +90,13 @@ def list_pizzerias_near(
             .mappings()
             .all()
         )
-        return [dict(row) for row in rows], total
+        items = [dict(row) for row in rows]
+        ratings = compute_average_ratings_for_pizzerias(
+            db, [item["id"] for item in items]
+        )
+        for item in items:
+            item["average_rating"] = ratings.get(item["id"])
+        return items, total
 
     # Non-Postgres fallback (e.g. SQLite tests): compute in Python.
     candidates = (
@@ -102,8 +113,13 @@ def list_pizzerias_near(
     total = len(nearby)
     start = (page - 1) * page_size
     page_items = nearby[start : start + page_size]
+    ratings = compute_average_ratings_for_pizzerias(
+        db, [pizzeria.id for _, pizzeria in page_items]
+    )
     return [
-        _pizzeria_to_dict(pizzeria, distance_miles=distance)
+        _pizzeria_to_dict(
+            pizzeria, distance_miles=distance, average_rating=ratings.get(pizzeria.id)
+        )
         for distance, pizzeria in page_items
     ], total
 
@@ -145,11 +161,31 @@ def compute_pizzeria_average_rating(
     return float(result) if result is not None else None
 
 
+def compute_average_ratings_for_pizzerias(
+    db: Session, pizzeria_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, float]:
+    """Bulk version of ``compute_pizzeria_average_rating``: one grouped query
+    instead of one query per pizzeria, used by list endpoints (e.g. the map
+    view, which needs a rating badge per pin) to avoid N+1 queries."""
+    if not pizzeria_ids:
+        return {}
+    overall_expr = _rating_overall_expression()
+    rows = db.execute(
+        select(Slice.pizzeria_id, func.avg(overall_expr))
+        .select_from(Rating)
+        .join(Slice, Slice.id == Rating.slice_id)
+        .where(Slice.pizzeria_id.in_(pizzeria_ids))
+        .group_by(Slice.pizzeria_id)
+    ).all()
+    return {pizzeria_id: float(avg) for pizzeria_id, avg in rows if avg is not None}
+
+
 __all__ = [
     "ALL_RATING_FIELDS",
     "REQUIRED_RATING_FIELDS",
     "compute_rating_overall",
     "compute_slice_average_rating",
     "compute_pizzeria_average_rating",
+    "compute_average_ratings_for_pizzerias",
     "list_pizzerias_near",
 ]

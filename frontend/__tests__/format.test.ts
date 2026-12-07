@@ -1,4 +1,4 @@
-import { formatAverageRating, formatDistance } from "@/lib/format";
+import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/format";
 
 describe("formatAverageRating", () => {
   it("formats a numeric average to one decimal place out of 5", () => {
@@ -23,5 +23,16 @@ describe("formatDistance", () => {
   it("returns an empty string when there is no distance", () => {
     expect(formatDistance(null)).toBe("");
     expect(formatDistance(undefined)).toBe("");
+  });
+});
+
+describe("formatRatingBadge", () => {
+  it("formats a numeric average to one decimal place for a map pin badge", () => {
+    expect(formatRatingBadge(4.2666)).toBe("4.3");
+  });
+
+  it("shows 'New' for a pizzeria with no ratings yet", () => {
+    expect(formatRatingBadge(null)).toBe("New");
+    expect(formatRatingBadge(undefined)).toBe("New");
   });
 });
