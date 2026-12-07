@@ -2,7 +2,7 @@ import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/fo
 
 describe("formatAverageRating", () => {
   it("formats a numeric average to one decimal place out of 5", () => {
-    expect(formatAverageRating(4.2666)).toBe("4.3 / 5");
+    expect(formatAverageRating(4.2666)).toBe("4.3 / 10");
   });
 
   it("returns a placeholder when there is no average yet", () => {

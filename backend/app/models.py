@@ -96,7 +96,7 @@ class Slice(Base):
     )
 
 
-# The 20 required (1-5) rating attributes, plus the 2 nullable ones.
+# The 19 required (0-10) rating attributes, plus the 2 nullable ones.
 REQUIRED_RATING_FIELDS = [
     "crust_flavor",
     "crust_texture",
@@ -135,7 +135,7 @@ class Rating(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
 
-    # 19 required (1-5) attribute columns.
+    # 19 required (0-10) attribute columns.
     crust_flavor: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     crust_texture: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     crust_consistency: Mapped[int] = mapped_column(SmallInteger, nullable=False)
@@ -160,7 +160,7 @@ class Rating(Base):
     serving_temperature: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     crust_topping_ratio: Mapped[int] = mapped_column(SmallInteger, nullable=False)
 
-    # 2 nullable (1-5) attribute columns.
+    # 2 nullable (0-10) attribute columns.
     reheat_quality: Mapped[int] = mapped_column(SmallInteger, nullable=True)
     speed_of_service: Mapped[int] = mapped_column(SmallInteger, nullable=True)
 

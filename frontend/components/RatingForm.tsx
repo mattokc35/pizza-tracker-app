@@ -30,7 +30,7 @@ const OPTIONAL_FIELDS: { key: keyof RatingInput; label: string }[] = [
   { key: "speed_of_service", label: "Speed of Service (optional)" },
 ];
 
-const DEFAULT_SCORE = 3;
+const DEFAULT_SCORE = 5;
 
 export function RatingForm({ sliceId }: { sliceId: string }) {
   const initial = Object.fromEntries(
@@ -76,8 +76,8 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
           <input
             id={key}
             type="range"
-            min={1}
-            max={5}
+            min={0}
+            max={10}
             value={scores[key] ?? ""}
             onChange={(e) => setScore(key, Number(e.target.value))}
             className="flex-1"
