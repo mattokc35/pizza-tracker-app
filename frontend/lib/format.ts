@@ -3,7 +3,7 @@ export function formatAverageRating(average: number | null | undefined): string 
   if (average === null || average === undefined) {
     return "No ratings yet";
   }
-  return `${average.toFixed(1)} / 5`;
+  return `${average.toFixed(1)} / 10`;
 }
 
 /** Short label for map pin badges, where "No ratings yet" doesn't fit.

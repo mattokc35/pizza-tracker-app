@@ -6,23 +6,18 @@ describe("ratingBadgeColor", () => {
     expect(ratingBadgeColor(undefined)).toBe("#6b7280");
   });
 
-  it("shows green for excellent ratings", () => {
-    expect(ratingBadgeColor(4.5)).toBe("#16a34a");
-    expect(ratingBadgeColor(5)).toBe("#16a34a");
+  it("shows green for scores of 7 and above", () => {
+    expect(ratingBadgeColor(7)).toBe("#16a34a");
+    expect(ratingBadgeColor(10)).toBe("#16a34a");
   });
 
-  it("shows lime for good ratings", () => {
-    expect(ratingBadgeColor(3.5)).toBe("#65a30d");
-    expect(ratingBadgeColor(4.49)).toBe("#65a30d");
+  it("shows yellow/amber for middling scores (4 up to just under 7)", () => {
+    expect(ratingBadgeColor(4)).toBe("#f59e0b");
+    expect(ratingBadgeColor(6.99)).toBe("#f59e0b");
   });
 
-  it("shows amber for middling ratings", () => {
-    expect(ratingBadgeColor(2.5)).toBe("#f59e0b");
-    expect(ratingBadgeColor(3.49)).toBe("#f59e0b");
-  });
-
-  it("shows red for poor ratings", () => {
+  it("shows red for scores below 4", () => {
     expect(ratingBadgeColor(0)).toBe("#dc2626");
-    expect(ratingBadgeColor(2.49)).toBe("#dc2626");
+    expect(ratingBadgeColor(3.99)).toBe("#dc2626");
   });
 });
