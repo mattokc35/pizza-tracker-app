@@ -22,16 +22,16 @@ import { ratingBadgeColor } from "@/lib/mapPins";
 
 // CARTO retired its anonymous/keyless `basemaps.cartocdn.com` tiles (they now
 // render an "API KEY REQUIRED" watermark unless a CARTO account is linked).
-// Esri's public "World Street Map" is the closest free, no-API-key/no-billing
-// stand-in for a classic Google/Apple Maps look: it has street names,
-// neighborhood/place labels, parks (green), and rivers/water (blue) baked
-// into a single tile layer, unlike the earlier muted "Light Gray Canvas"
-// base+reference pair, which only drew faint unlabeled roads.
+// Esri's public "Light Gray Canvas" base layer is a free, no-API-key/no-
+// billing option with a clean white/off-white palette (subtle gray shading
+// for parks/water rather than bright green/blue) and street/place name
+// labels baked directly into the base tile at city zoom levels, without the
+// bright/saturated road colors (e.g. orange highways) of Esri's "World
+// Street Map" style.
 const TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 const TILE_ATTRIBUTION =
-  "Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, " +
-  "Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; " +
+  "Esri, HERE, Garmin, &copy; " +
   '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS User Community';
 // Esri's service technically supports zoom levels up to 23, but it's only
 // actually got imagery cached that deep in a handful of dense city centers;
