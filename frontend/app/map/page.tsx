@@ -9,8 +9,9 @@ import { NearMeButton, type Coordinates } from "@/components/NearMeButton";
 import { listPizzerias, listPizzeriasNear, type Pizzeria } from "@/lib/api";
 import { formatAverageRating, formatDistance } from "@/lib/format";
 
-// Leaflet touches `window` on import, so the map must never render during
-// SSR/static generation.
+// The Google Maps JS SDK is loaded dynamically by @vis.gl/react-google-maps
+// and touches `window`/the DOM as soon as it mounts, so it must never render
+// during SSR/static generation.
 const PizzeriaMap = dynamic(() => import("@/components/PizzeriaMap"), {
   ssr: false,
   loading: () => (
