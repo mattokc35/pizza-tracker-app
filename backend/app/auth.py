@@ -25,9 +25,13 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import User
+from app.models import User, UserRole
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+# Namespaced custom claim Auth0 is expected to populate (via an Action/Rule)
+# once a real tenant is configured. See docs/AUTH0_SETUP.md.
+ROLE_CLAIM = "https://pizza-tracker/roles"
 
 # Mock claims used when AUTH_STUB_MODE is enabled (no real Auth0 tenant yet).
 STUB_CLAIMS = {
@@ -123,3 +127,54 @@ def get_or_create_current_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+def _resolve_effective_role(claims: dict, db_role: UserRole) -> UserRole:
+    """Hybrid RBAC: an Auth0 custom role claim (once a real tenant populates
+    it via an Action/Rule) takes precedence; otherwise fall back to the
+    `users.role` DB column. This keeps authorization fully functional while
+    Auth0 is still in stub mode / the claim is absent from the token."""
+    raw_roles = claims.get(ROLE_CLAIM)
+    if raw_roles:
+        if isinstance(raw_roles, str):
+            raw_roles = [raw_roles]
+        for candidate in raw_roles:
+            try:
+                return UserRole(candidate)
+            except ValueError:
+                continue
+    return db_role
+
+
+def get_effective_role(
+    claims: dict = Depends(get_current_claims),
+    current_user: User = Depends(get_or_create_current_user),
+) -> UserRole:
+    """The role to authorize against for this request (see
+    `_resolve_effective_role`). Does not mutate the DB user row."""
+    return _resolve_effective_role(claims, current_user.role)
+
+
+def require_role(*roles: UserRole):
+    """FastAPI dependency factory: 403s unless the caller's effective role
+    is one of ``roles``. Usage: ``Depends(require_role(UserRole.admin))``."""
+    allowed = set(roles)
+
+    def _dependency(
+        current_user: User = Depends(get_or_create_current_user),
+        effective_role: UserRole = Depends(get_effective_role),
+    ) -> User:
+        if effective_role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient role for this action",
+            )
+        return current_user
+
+    return _dependency
+
+
+# Convenience dependency for "moderator or admin" checks, used by most
+# moderation/edit endpoints.
+require_moderator = require_role(UserRole.moderator, UserRole.admin)
+require_admin = require_role(UserRole.admin)

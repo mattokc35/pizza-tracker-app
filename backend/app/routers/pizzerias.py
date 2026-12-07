@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.auth import get_or_create_current_user
+from app.auth import get_or_create_current_user, require_moderator
 from app.crud import (
     compute_average_ratings_for_pizzerias,
     compute_pizzeria_average_rating,
@@ -12,12 +12,13 @@ from app.crud import (
 )
 from app.database import get_db
 from app.geocoding import get_geocoding_client
-from app.models import Pizzeria, Slice, User
+from app.models import ModerationAction, ModerationActionType, Pizzeria, Slice, User
 from app.schemas import (
     PizzeriaCreate,
     PizzeriaDetailOut,
     PizzeriaListOut,
     PizzeriaOut,
+    PizzeriaUpdate,
     SliceOut,
 )
 
@@ -113,3 +114,51 @@ def get_pizzeria(pizzeria_id: uuid.UUID, db: Session = Depends(get_db)):
     detail.average_rating = compute_pizzeria_average_rating(db, pizzeria_id)
     detail.slices = slice_outs
     return detail
+
+
+@router.patch("/{pizzeria_id}", response_model=PizzeriaOut)
+def update_pizzeria(
+    pizzeria_id: uuid.UUID,
+    payload: PizzeriaUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_moderator),
+):
+    """Admin/moderator only."""
+    pizzeria = db.get(Pizzeria, pizzeria_id)
+    if pizzeria is None:
+        raise HTTPException(status_code=404, detail="Pizzeria not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        setattr(pizzeria, field, value)
+    db.add(pizzeria)
+    db.commit()
+    db.refresh(pizzeria)
+    out = PizzeriaOut.model_validate(pizzeria)
+    out.average_rating = compute_pizzeria_average_rating(db, pizzeria_id)
+    return out
+
+
+@router.delete("/{pizzeria_id}", status_code=204)
+def delete_pizzeria(
+    pizzeria_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_moderator),
+):
+    """Admin/moderator only. Cascades to slices/ratings via existing FK
+    cascade rules."""
+    pizzeria = db.get(Pizzeria, pizzeria_id)
+    if pizzeria is None:
+        raise HTTPException(status_code=404, detail="Pizzeria not found")
+
+    db.delete(pizzeria)
+    db.add(
+        ModerationAction(
+            actor_id=current_user.id,
+            action=ModerationActionType.delete_pizzeria,
+            target_type="pizzeria",
+            target_id=pizzeria_id,
+            notes=f"name: {pizzeria.name}",
+        )
+    )
+    db.commit()

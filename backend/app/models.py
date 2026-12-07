@@ -14,6 +14,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -26,6 +27,27 @@ class UserRole(str, enum.Enum):
     user = "user"
     moderator = "moderator"
     admin = "admin"
+
+
+class FlagReason(str, enum.Enum):
+    inappropriate = "inappropriate"
+    spam = "spam"
+    inaccurate = "inaccurate"
+    other = "other"
+
+
+class FlagStatus(str, enum.Enum):
+    pending = "pending"
+    actioned = "actioned"
+    dismissed = "dismissed"
+
+
+class ModerationActionType(str, enum.Enum):
+    delete_rating = "delete_rating"
+    dismiss_flag = "dismiss_flag"
+    delete_pizzeria = "delete_pizzeria"
+    delete_slice = "delete_slice"
+    change_role = "change_role"
 
 
 class User(Base):
@@ -171,3 +193,63 @@ class Rating(Base):
     )
 
     slice: Mapped["Slice"] = relationship(back_populates="ratings")
+    flags: Mapped[list["RatingFlag"]] = relationship(
+        back_populates="rating", cascade="all, delete-orphan"
+    )
+
+
+class RatingFlag(Base):
+    """A user-reported flag on a (potentially inappropriate/spam/inaccurate)
+    rating, awaiting admin/moderator review."""
+
+    __tablename__ = "rating_flags"
+    __table_args__ = (
+        UniqueConstraint("rating_id", "flagged_by", name="uq_rating_flags_rating_user"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    rating_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ratings.id"), nullable=False
+    )
+    flagged_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    reason: Mapped[FlagReason] = mapped_column(
+        Enum(FlagReason, name="flag_reason"), nullable=False
+    )
+    status: Mapped[FlagStatus] = mapped_column(
+        Enum(FlagStatus, name="flag_status"),
+        nullable=False,
+        default=FlagStatus.pending,
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    resolved_at: Mapped[datetime] = mapped_column(nullable=True)
+    resolved_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+    rating: Mapped["Rating"] = relationship(back_populates="flags")
+
+
+class ModerationAction(Base):
+    """Audit log entry for any admin/moderator action (role changes,
+    deletions, flag resolutions)."""
+
+    __tablename__ = "moderation_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    actor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    action: Mapped[ModerationActionType] = mapped_column(
+        Enum(ModerationActionType, name="moderation_action_type"), nullable=False
+    )
+    target_type: Mapped[str] = mapped_column(String, nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

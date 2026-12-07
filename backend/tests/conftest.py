@@ -50,3 +50,23 @@ def client(db_session):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def claims_as():
+    """Returns a function that overrides the current request's JWT claims
+    (sub/email/username/role claim), so tests can act as distinct users
+    (e.g. a regular user flagging a rating vs. an admin resolving it)
+    without needing a real Auth0 tenant."""
+    from app.auth import get_current_claims
+
+    def _set(sub: str, email: str, username: str, role: str | None = None):
+        claims = {"sub": sub, "email": email, "username": username}
+        if role is not None:
+            claims["https://pizza-tracker/roles"] = [role]
+        app.dependency_overrides[get_current_claims] = lambda: claims
+
+    yield _set
+    from app.auth import get_current_claims as _claims_dep
+
+    app.dependency_overrides.pop(_claims_dep, None)

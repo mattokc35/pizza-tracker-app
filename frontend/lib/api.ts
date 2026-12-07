@@ -181,3 +181,154 @@ export function submitRating(sliceId: string, input: RatingInput) {
     body: JSON.stringify(input),
   });
 }
+
+export function updatePizzeria(
+  id: string,
+  input: Partial<Pick<Pizzeria, "name" | "address" | "lat" | "lng">>
+) {
+  return request<Pizzeria>(`/pizzerias/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deletePizzeria(id: string) {
+  return request<void>(`/pizzerias/${id}`, { method: "DELETE" });
+}
+
+export function updateSlice(
+  pizzeriaId: string,
+  sliceId: string,
+  input: { style_name?: string }
+) {
+  return request<Slice>(`/pizzerias/${pizzeriaId}/slices/${sliceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteSlice(pizzeriaId: string, sliceId: string) {
+  return request<void>(`/pizzerias/${pizzeriaId}/slices/${sliceId}`, {
+    method: "DELETE",
+  });
+}
+
+export function deleteRating(ratingId: string) {
+  return request<void>(`/ratings/${ratingId}`, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// Users / profiles / RBAC
+// ---------------------------------------------------------------------------
+export type UserRole = "user" | "moderator" | "admin";
+
+export interface Me {
+  id: string;
+  auth0_sub: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserProfile {
+  username: string;
+  role: UserRole;
+  created_at: string;
+  rating_count: number;
+  pizzerias_rated_count: number;
+  badges: string[];
+}
+
+/** The current logged-in user's own DB record (role, username, etc). Used
+ * client-side to gate moderation/admin UI. Returns null when logged out or
+ * the request otherwise fails (e.g. Auth0 not configured yet). */
+export async function getMe(): Promise<Me | null> {
+  try {
+    return await request<Me>(`/me`);
+  } catch {
+    return null;
+  }
+}
+
+export function getUserProfile(username: string) {
+  return request<UserProfile>(`/users/${encodeURIComponent(username)}`);
+}
+
+export function updateUserRole(userId: string, role: UserRole) {
+  return request<Me>(`/users/${userId}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Rating flags / moderation
+// ---------------------------------------------------------------------------
+export type FlagReason = "inappropriate" | "spam" | "inaccurate" | "other";
+export type FlagStatus = "pending" | "actioned" | "dismissed";
+
+export interface RatingFlag {
+  id: string;
+  rating_id: string;
+  flagged_by: string;
+  reason: FlagReason;
+  status: FlagStatus;
+  notes: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+export interface RatingDetail {
+  id: string;
+  slice_id: string;
+  user_id: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RatingDetailList {
+  items: RatingDetail[];
+  average_rating: number | null;
+}
+
+export function listSliceRatings(sliceId: string) {
+  return request<RatingDetailList>(`/slices/${sliceId}/ratings`);
+}
+
+export interface FlagQueueItem extends RatingFlag {
+  rating: RatingDetail;
+}
+
+export interface FlagQueueList {
+  items: FlagQueueItem[];
+  total: number;
+}
+
+export function flagRating(
+  ratingId: string,
+  input: { reason: FlagReason; notes?: string | null }
+) {
+  return request<RatingFlag>(`/ratings/${ratingId}/flags`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listFlags(status: FlagStatus | "all" = "pending") {
+  const params = status === "all" ? "" : `?status=${status}`;
+  return request<FlagQueueList>(`/moderation/flags${params}`);
+}
+
+export function resolveFlag(
+  flagId: string,
+  action: "dismiss" | "delete_rating"
+) {
+  return request(`/moderation/flags/${flagId}/resolve`, {
+    method: "POST",
+    body: JSON.stringify({ action }),
+  });
+}

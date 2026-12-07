@@ -5,7 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import UserRole
+from app.models import FlagReason, FlagStatus, ModerationActionType, UserRole
 
 
 # ---------------------------------------------------------------------------
@@ -23,11 +23,37 @@ class UserOut(BaseModel):
     updated_at: datetime
 
 
+class UserRoleUpdate(BaseModel):
+    role: UserRole
+
+
+class UserProfileOut(BaseModel):
+    """Public profile: no auth0_sub/email (PII) exposed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    username: str
+    role: UserRole
+    created_at: datetime
+    rating_count: int
+    pizzerias_rated_count: int
+    badges: list[str] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Pizzerias
 # ---------------------------------------------------------------------------
 class PizzeriaCreate(BaseModel):
     name: str
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+class PizzeriaUpdate(BaseModel):
+    """All fields optional: admin/moderator edit endpoint, PATCH-style."""
+
+    name: Optional[str] = None
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
@@ -69,6 +95,10 @@ class PizzeriaDetailOut(PizzeriaOut):
 # ---------------------------------------------------------------------------
 class SliceCreate(BaseModel):
     style_name: str
+
+
+class SliceUpdate(BaseModel):
+    style_name: Optional[str] = None
 
 
 class SliceOut(BaseModel):
@@ -149,3 +179,53 @@ class RatingOut(BaseModel):
 class RatingListOut(BaseModel):
     items: list[RatingOut]
     average_rating: Optional[float] = None
+
+
+# ---------------------------------------------------------------------------
+# Rating flags / moderation
+# ---------------------------------------------------------------------------
+class RatingFlagCreate(BaseModel):
+    reason: FlagReason
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class RatingFlagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    rating_id: uuid.UUID
+    flagged_by: uuid.UUID
+    reason: FlagReason
+    status: FlagStatus
+    notes: Optional[str] = None
+    created_at: datetime
+    resolved_at: Optional[datetime] = None
+    resolved_by: Optional[uuid.UUID] = None
+
+
+class FlagQueueItemOut(RatingFlagOut):
+    """A flag queue row enriched with just enough rating context for
+    moderators to act without a second round trip per flag."""
+
+    rating: RatingOut
+
+
+class FlagQueueListOut(BaseModel):
+    items: list[FlagQueueItemOut]
+    total: int
+
+
+class ResolveFlagRequest(BaseModel):
+    action: str = Field(description="'dismiss' or 'delete_rating'")
+
+
+class ModerationActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    actor_id: uuid.UUID
+    action: ModerationActionType
+    target_type: str
+    target_id: uuid.UUID
+    notes: Optional[str] = None
+    created_at: datetime
