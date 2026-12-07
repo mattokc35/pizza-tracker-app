@@ -20,14 +20,18 @@ import type { Pizzeria } from "@/lib/api";
 import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/format";
 import { ratingBadgeColor } from "@/lib/mapPins";
 
-// CARTO's free "Positron" basemap: a clean, modern, Google/Apple Maps-style
-// tile set (muted colors, no bulky labels) built on OpenStreetMap data, and
-// — unlike Google Maps tiles — usable with no API key/billing account.
-const TILE_URL =
-  "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
+// CARTO retired its anonymous/keyless `basemaps.cartocdn.com` tiles (they now
+// render an "API KEY REQUIRED" watermark unless a CARTO account is linked),
+// so the clean Google/Apple Maps-style look instead comes from Esri's public
+// "Light Gray Canvas" basemap + its matching labels/roads reference overlay.
+// Both are served for free with no API key or account required.
+const BASE_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+const REFERENCE_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}";
 const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors ' +
-  '&copy; <a href="https://carto.com/attributions">CARTO</a>';
+  "Esri, HERE, Garmin, &copy; " +
+  '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS user community';
 
 function escapeHtml(value: string): string {
   return value
@@ -269,7 +273,8 @@ function PizzeriaMapImpl(
       style={{ height: "500px", width: "100%" }}
       className="rounded border"
     >
-      <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
+      <TileLayer attribution={TILE_ATTRIBUTION} url={BASE_TILE_URL} />
+      <TileLayer url={REFERENCE_TILE_URL} />
       <MapInstanceCapture onMap={handleMap} />
       <ClusteredPizzeriaMarkers
         pizzerias={geocoded}
