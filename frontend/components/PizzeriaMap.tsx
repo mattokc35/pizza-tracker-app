@@ -21,17 +21,26 @@ import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/fo
 import { ratingBadgeColor } from "@/lib/mapPins";
 
 // CARTO retired its anonymous/keyless `basemaps.cartocdn.com` tiles (they now
-// render an "API KEY REQUIRED" watermark unless a CARTO account is linked),
-// so the clean Google/Apple Maps-style look instead comes from Esri's public
-// "Light Gray Canvas" basemap + its matching labels/roads reference overlay.
-// Both are served for free with no API key or account required.
-const BASE_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-const REFERENCE_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}";
+// render an "API KEY REQUIRED" watermark unless a CARTO account is linked).
+// Esri's public "World Street Map" is the closest free, no-API-key/no-billing
+// stand-in for a classic Google/Apple Maps look: it has street names,
+// neighborhood/place labels, parks (green), and rivers/water (blue) baked
+// into a single tile layer, unlike the earlier muted "Light Gray Canvas"
+// base+reference pair, which only drew faint unlabeled roads.
+const TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
 const TILE_ATTRIBUTION =
-  "Esri, HERE, Garmin, &copy; " +
-  '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS user community';
+  "Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, " +
+  "Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; " +
+  '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS User Community';
+// Esri's service technically supports zoom levels up to 23, but it's only
+// actually got imagery cached that deep in a handful of dense city centers;
+// most areas run out of real tiles well before that and Esri serves a "Map
+// data not available" placeholder tile once you zoom past what it has. 19
+// is the commonly-documented safe ceiling for this service — capping both
+// the overall map zoom and the tile layer's native zoom there means Leaflet
+// upscales the last real tile instead of requesting one that doesn't exist.
+const MAX_ZOOM = 19;
 
 function escapeHtml(value: string): string {
   return value
@@ -270,11 +279,16 @@ function PizzeriaMapImpl(
     <MapContainer
       center={mapCenter}
       zoom={userLocation ? 13 : zoom}
+      maxZoom={MAX_ZOOM}
       style={{ height: "500px", width: "100%" }}
       className="rounded border"
     >
-      <TileLayer attribution={TILE_ATTRIBUTION} url={BASE_TILE_URL} />
-      <TileLayer url={REFERENCE_TILE_URL} />
+      <TileLayer
+        attribution={TILE_ATTRIBUTION}
+        url={TILE_URL}
+        maxZoom={MAX_ZOOM}
+        maxNativeZoom={MAX_ZOOM}
+      />
       <MapInstanceCapture onMap={handleMap} />
       <ClusteredPizzeriaMarkers
         pizzerias={geocoded}
