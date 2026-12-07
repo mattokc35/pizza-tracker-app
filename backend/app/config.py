@@ -23,5 +23,15 @@ class Settings(BaseSettings):
     # configured so FastAPI verifies JWTs via JWKS.
     auth_stub_mode: bool = True
 
+    # Geocoding (Phase 2 — Map & Location). Same stub-until-configured
+    # pattern as Auth0 above: with no real API key, pizzeria addresses are
+    # geocoded by a deterministic fake geocoder (see app/geocoding.py) so
+    # local dev/CI always has pins to render on the map, without requiring
+    # real credentials. Set GEOCODING_PROVIDER=google and GOOGLE_MAPS_API_KEY
+    # to a real key to geocode real-world addresses via the Google Maps
+    # Geocoding API.
+    geocoding_provider: str = "stub"
+    google_maps_api_key: str = ""
+
 
 settings = Settings()

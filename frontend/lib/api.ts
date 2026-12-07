@@ -75,6 +75,8 @@ export interface Pizzeria {
   created_by: string;
   created_at: string;
   updated_at: string;
+  // Populated only by listPizzeriasNear (a "near me" geo-distance search).
+  distance_miles?: number | null;
 }
 
 export interface PizzeriaList {
@@ -128,6 +130,23 @@ export function listPizzerias(page = 1, pageSize = 20) {
   return request<PizzeriaList>(
     `/pizzerias?page=${page}&page_size=${pageSize}`
   );
+}
+
+export function listPizzeriasNear(
+  lat: number,
+  lng: number,
+  radiusMiles = 3,
+  page = 1,
+  pageSize = 50
+) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+    radius_miles: String(radiusMiles),
+    page: String(page),
+    page_size: String(pageSize),
+  });
+  return request<PizzeriaList>(`/pizzerias?${params.toString()}`);
 }
 
 export function getPizzeria(id: string) {
