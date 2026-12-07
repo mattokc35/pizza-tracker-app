@@ -1,12 +1,5 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
-
-import L from "leaflet";
-// leaflet.markercluster v2 is a pure-ESM rewrite that no longer monkey-patches
-// `L` with `L.markerClusterGroup()` (that was the v1 UMD build's behavior);
-// it exports the class directly instead.
-import { MarkerClusterGroup } from "leaflet.markercluster";
 import {
   forwardRef,
   useCallback,
@@ -14,33 +7,26 @@ import {
   useImperativeHandle,
   useRef,
 } from "react";
-import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
+import {
+  APIProvider,
+  Map as GoogleMap,
+  toLatLngLiteral,
+  useMap,
+  useMapsLibrary,
+} from "@vis.gl/react-google-maps";
+import { MarkerClusterer } from "@googlemaps/markerclusterer";
 
 import type { Pizzeria } from "@/lib/api";
 import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/format";
 import { ratingBadgeColor } from "@/lib/mapPins";
 
-// CARTO retired its anonymous/keyless `basemaps.cartocdn.com` tiles (they now
-// render an "API KEY REQUIRED" watermark unless a CARTO account is linked).
-// Esri's public "World Street Map" is the closest free, no-API-key/no-billing
-// stand-in for a classic Google/Apple Maps look: it has street names,
-// neighborhood/place labels, parks (green), and rivers/water (blue) baked
-// into a single tile layer, unlike the earlier muted "Light Gray Canvas"
-// base+reference pair, which only drew faint unlabeled roads.
-const TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-const TILE_ATTRIBUTION =
-  "Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, " +
-  "Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; " +
-  '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS User Community';
-// Esri's service technically supports zoom levels up to 23, but it's only
-// actually got imagery cached that deep in a handful of dense city centers;
-// most areas run out of real tiles well before that and Esri serves a "Map
-// data not available" placeholder tile once you zoom past what it has. 19
-// is the commonly-documented safe ceiling for this service — capping both
-// the overall map zoom and the tile layer's native zoom there means Leaflet
-// upscales the last real tile instead of requesting one that doesn't exist.
-const MAX_ZOOM = 19;
+// A browser-exposed key, restricted (in Cloud Console) to HTTP referrers and
+// the Maps JavaScript API — a different restriction than the server-side
+// geocoding key, which should stay IP-restricted to the Geocoding API only.
+// A Map ID is required to use Advanced Markers (custom pin/cluster content);
+// create a free one in Cloud Console > Google Maps Platform > Map Management.
+const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
+const GOOGLE_MAPS_MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID ?? "";
 
 function escapeHtml(value: string): string {
   return value
@@ -51,34 +37,41 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function pizzeriaIcon(pizzeria: Pizzeria, isSelected: boolean): L.DivIcon {
+function pizzeriaPinElement(pizzeria: Pizzeria, isSelected: boolean): HTMLDivElement {
   const color = ratingBadgeColor(pizzeria.average_rating);
   const size = isSelected ? 38 : 32;
   const ring = isSelected
     ? "0 0 0 3px rgba(37,99,235,0.6)"
     : "0 1px 4px rgba(0,0,0,0.35)";
-  return L.divIcon({
-    className: "",
-    html: `<div style="
-        width:${size}px;height:${size}px;border-radius:9999px;
-        background:${color};color:#fff;font-weight:600;
-        font-size:${isSelected ? 13 : 11}px;display:flex;align-items:center;
-        justify-content:center;border:2px solid #fff;box-shadow:${ring};
-        font-family:system-ui,-apple-system,sans-serif;">
-        ${escapeHtml(formatRatingBadge(pizzeria.average_rating))}
-      </div>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    popupAnchor: [0, -size / 2],
-  });
+  const el = document.createElement("div");
+  el.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;
+    background:${color};color:#fff;font-weight:600;
+    font-size:${isSelected ? 13 : 11}px;display:flex;align-items:center;
+    justify-content:center;border:2px solid #fff;box-shadow:${ring};
+    font-family:system-ui,-apple-system,sans-serif;cursor:pointer;`;
+  el.textContent = formatRatingBadge(pizzeria.average_rating);
+  return el;
 }
 
-const USER_ICON = L.divIcon({
-  className: "",
-  html: '<div style="background:#2563eb;border:2px solid white;border-radius:9999px;width:16px;height:16px;box-shadow:0 0 0 2px #2563eb55"></div>',
-  iconSize: [16, 16],
-  iconAnchor: [8, 8],
-});
+function userLocationPinElement(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.style.cssText =
+    "background:#2563eb;border:2px solid white;border-radius:9999px;" +
+    "width:16px;height:16px;box-shadow:0 0 0 2px #2563eb55;";
+  return el;
+}
+
+function clusterPinElement(count: number): HTMLDivElement {
+  const size = count >= 50 ? 48 : count >= 10 ? 42 : 36;
+  const el = document.createElement("div");
+  el.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;
+    background:#1f2937;color:#fff;font-weight:600;font-size:13px;
+    display:flex;align-items:center;justify-content:center;
+    border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.35);
+    font-family:system-ui,-apple-system,sans-serif;cursor:pointer;`;
+  el.textContent = String(count);
+  return el;
+}
 
 function pizzeriaPopupHtml(pizzeria: Pizzeria): string {
   const distanceLine =
@@ -113,107 +106,9 @@ interface GeocodedPizzeria extends Pizzeria {
   lng: number;
 }
 
-interface ClusteredPizzeriaMarkersProps {
-  pizzerias: GeocodedPizzeria[];
-  selectedId?: string | null;
-  onSelect?: (id: string) => void;
-  clusterGroupRef: React.MutableRefObject<MarkerClusterGroup | null>;
-  markersRef: React.MutableRefObject<Map<string, L.Marker>>;
-}
-
-/** Renders pizzeria pins in a clustered layer (leaflet.markercluster) rather
- * than as plain react-leaflet <Marker>s, so dense areas collapse into
- * count badges instead of overlapping pins. */
-function ClusteredPizzeriaMarkers({
-  pizzerias,
-  selectedId,
-  onSelect,
-  clusterGroupRef,
-  markersRef,
-}: ClusteredPizzeriaMarkersProps) {
-  const map = useMap();
-
-  useEffect(() => {
-    const clusterGroup = new MarkerClusterGroup({
-      // Beli-style circular count badge for clusters, matching the
-      // individual pin design instead of markercluster's default squares.
-      iconCreateFunction: (cluster) => {
-        const count = cluster.getChildCount();
-        const size = count >= 50 ? 48 : count >= 10 ? 42 : 36;
-        return L.divIcon({
-          className: "",
-          html: `<div style="
-              width:${size}px;height:${size}px;border-radius:9999px;
-              background:#1f2937;color:#fff;font-weight:600;font-size:13px;
-              display:flex;align-items:center;justify-content:center;
-              border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.35);
-              font-family:system-ui,-apple-system,sans-serif;">
-              ${count}
-            </div>`,
-          iconSize: [size, size],
-        }) as unknown as L.Icon;
-      },
-    });
-
-    const markers = markersRef.current;
-    markers.clear();
-
-    for (const pizzeria of pizzerias) {
-      const marker = L.marker([pizzeria.lat, pizzeria.lng], {
-        icon: pizzeriaIcon(pizzeria, pizzeria.id === selectedId),
-      });
-      marker.bindPopup(pizzeriaPopupHtml(pizzeria));
-      marker.on("click", () => onSelect?.(pizzeria.id));
-      markers.set(pizzeria.id, marker);
-      clusterGroup.addLayer(marker as unknown as L.Marker);
-    }
-
-    // leaflet.markercluster v2 ships its own TypeScript types written against
-    // Leaflet's newer (v2-beta) type style, which don't structurally match
-    // the stable @types/leaflet (DefinitelyTyped) definitions used for our
-    // pinned leaflet@1.9.x — the runtime API (addLayer/removeLayer) is
-    // identical to any other Layer, so this cast just bridges the two type
-    // sources.
-    const layer = clusterGroup as unknown as L.Layer;
-    map.addLayer(layer);
-    clusterGroupRef.current = clusterGroup;
-
-    return () => {
-      map.removeLayer(layer);
-      clusterGroupRef.current = null;
-      markers.clear();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, pizzerias]);
-
-  // Re-selecting (without re-creating all markers/the cluster group) just
-  // swaps icons so the previously selected pin reverts to its normal size.
-  useEffect(() => {
-    markersRef.current.forEach((marker, id) => {
-      const pizzeria = pizzerias.find((p) => p.id === id);
-      if (pizzeria) {
-        marker.setIcon(pizzeriaIcon(pizzeria, id === selectedId));
-      }
-    });
-  }, [selectedId, pizzerias, markersRef]);
-
-  return null;
-}
-
-/** Captures the underlying Leaflet map instance for imperative use (panning
- * to/opening a marker's popup from outside the MapContainer tree, e.g. when
- * a list item below the map is clicked). */
-function MapInstanceCapture({ onMap }: { onMap: (map: L.Map) => void }) {
-  const map = useMap();
-  useEffect(() => {
-    onMap(map);
-  }, [map, onMap]);
-  return null;
-}
-
 export interface PizzeriaMapHandle {
-  /** Pans/zooms to and opens the popup for the given pizzeria's pin,
-   * breaking open its cluster first if needed. No-op if not found/geocoded. */
+  /** Pans/zooms to and opens the info window for the given pizzeria's pin.
+   * No-op if not found/geocoded. */
   focusPizzeria: (id: string) => void;
 }
 
@@ -226,83 +121,274 @@ interface PizzeriaMapProps {
   onSelectPizzeria?: (id: string) => void;
 }
 
-const DEFAULT_CENTER: [number, number] = [39.8283, -98.5795];
+const DEFAULT_CENTER = { lat: 39.8283, lng: -98.5795 };
+const USER_LOCATION_ZOOM = 13;
+const FOCUS_ZOOM = 15;
 
-function PizzeriaMapImpl(
-  {
-    pizzerias,
-    userLocation,
-    center,
-    zoom = 4,
-    selectedId,
-    onSelectPizzeria,
-  }: PizzeriaMapProps,
-  ref: React.Ref<PizzeriaMapHandle>
-) {
-  const mapInstanceRef = useRef<L.Map | null>(null);
-  const clusterGroupRef = useRef<MarkerClusterGroup | null>(null);
-  const markersRef = useRef<Map<string, L.Marker>>(new Map());
+/** Renders pizzeria pins as clustered Advanced Markers (via
+ * @googlemaps/markerclusterer) rather than one marker per pin, so dense
+ * areas collapse into count badges instead of overlapping pins. Markers are
+ * managed imperatively (not as React children) since the clusterer needs
+ * direct access to the underlying google.maps.marker.AdvancedMarkerElement
+ * instances. */
+function ClusteredPizzeriaMarkers({
+  pizzerias,
+  selectedId,
+  onOpenInfo,
+  markersRef,
+}: {
+  pizzerias: GeocodedPizzeria[];
+  selectedId?: string | null;
+  onOpenInfo: (pizzeria: GeocodedPizzeria, marker: google.maps.marker.AdvancedMarkerElement) => void;
+  markersRef: React.MutableRefObject<Map<string, google.maps.marker.AdvancedMarkerElement>>;
+}) {
+  const map = useMap();
+  const markerLib = useMapsLibrary("marker");
+  const clustererRef = useRef<MarkerClusterer | null>(null);
 
-  const handleMap = useCallback((map: L.Map) => {
-    mapInstanceRef.current = map;
-  }, []);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      focusPizzeria(id: string) {
-        const marker = markersRef.current.get(id);
-        const map = mapInstanceRef.current;
-        const clusterGroup = clusterGroupRef.current;
-        if (!marker || !map) return;
-        if (clusterGroup) {
-          clusterGroup.zoomToShowLayer(marker as unknown as never, () => {
-            marker.openPopup();
-          });
-        } else {
-          map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15));
-          marker.openPopup();
-        }
+  useEffect(() => {
+    if (!map) return;
+    const clusterer = new MarkerClusterer({
+      map,
+      renderer: {
+        render: ({ count, position }) =>
+          new google.maps.marker.AdvancedMarkerElement({
+            position,
+            content: clusterPinElement(count),
+            zIndex: 1,
+          }),
       },
-    }),
+    });
+    clustererRef.current = clusterer;
+    return () => {
+      clusterer.clearMarkers();
+      clustererRef.current = null;
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map || !markerLib || !clustererRef.current) return;
+    const clusterer = clustererRef.current;
+    const markers = markersRef.current;
+
+    clusterer.clearMarkers();
+    markers.clear();
+
+    const newMarkers = pizzerias.map((pizzeria) => {
+      const marker = new markerLib.AdvancedMarkerElement({
+        position: { lat: pizzeria.lat, lng: pizzeria.lng },
+        content: pizzeriaPinElement(pizzeria, pizzeria.id === selectedId),
+        title: pizzeria.name,
+      });
+      marker.addListener("click", () => onOpenInfo(pizzeria, marker));
+      markers.set(pizzeria.id, marker);
+      return marker;
+    });
+
+    clusterer.addMarkers(newMarkers);
+    // selectedId is handled by the icon-swap effect below, not by rebuilding
+    // markers on every selection change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, markerLib, pizzerias]);
+
+  // Re-selecting (without rebuilding all markers/the clusterer) just swaps
+  // pin content so the previously selected pin reverts to its normal size.
+  useEffect(() => {
+    markersRef.current.forEach((marker, id) => {
+      const pizzeria = pizzerias.find((p) => p.id === id);
+      if (pizzeria) {
+        marker.content = pizzeriaPinElement(pizzeria, id === selectedId);
+      }
+    });
+  }, [selectedId, pizzerias, markersRef]);
+
+  return null;
+}
+
+function UserLocationMarker({ position }: { position: { lat: number; lng: number } | null | undefined }) {
+  const map = useMap();
+  const markerLib = useMapsLibrary("marker");
+  const markerRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+
+  useEffect(() => {
+    if (!map || !markerLib) return;
+    if (!position) {
+      if (markerRef.current) markerRef.current.map = null;
+      return;
+    }
+    if (!markerRef.current) {
+      markerRef.current = new markerLib.AdvancedMarkerElement({
+        map,
+        content: userLocationPinElement(),
+        title: "You are here",
+        zIndex: 2,
+      });
+    }
+    markerRef.current.position = position;
+    markerRef.current.map = map;
+  }, [map, markerLib, position]);
+
+  useEffect(
+    () => () => {
+      if (markerRef.current) markerRef.current.map = null;
+    },
     []
   );
+
+  return null;
+}
+
+/** Pans/zooms the map (imperatively, so it doesn't fight the user's own
+ * panning) whenever the center the parent wants changes — on first
+ * geolocation and whenever a different pizzeria/location is focused. */
+function MapRecenterOnChange({
+  center,
+  zoom,
+}: {
+  center: { lat: number; lng: number };
+  zoom: number;
+}) {
+  const map = useMap();
+  const prevKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!map) return;
+    const key = `${center.lat},${center.lng},${zoom}`;
+    if (prevKeyRef.current === key) return;
+    prevKeyRef.current = key;
+    map.panTo(center);
+    map.setZoom(zoom);
+  }, [map, center, zoom]);
+
+  return null;
+}
+
+interface MapContentProps extends PizzeriaMapProps {
+  handleRef: React.Ref<PizzeriaMapHandle>;
+}
+
+function MapContent({
+  pizzerias,
+  userLocation,
+  center,
+  zoom = 4,
+  selectedId,
+  onSelectPizzeria,
+  handleRef,
+}: MapContentProps) {
+  const map = useMap();
+  const mapsLib = useMapsLibrary("maps");
+  const markersRef = useRef<Map<string, google.maps.marker.AdvancedMarkerElement>>(new Map());
+  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
+
+  useEffect(() => {
+    if (!mapsLib) return;
+    infoWindowRef.current = new mapsLib.InfoWindow();
+    return () => infoWindowRef.current?.close();
+  }, [mapsLib]);
 
   const geocoded = pizzerias.filter(
     (p): p is GeocodedPizzeria => p.lat != null && p.lng != null
   );
-  const mapCenter: [number, number] =
-    center ??
-    (userLocation ? [userLocation.lat, userLocation.lng] : DEFAULT_CENTER);
+
+  const openInfo = useCallback(
+    (pizzeria: GeocodedPizzeria, marker: google.maps.marker.AdvancedMarkerElement) => {
+      if (!map || !infoWindowRef.current) return;
+      infoWindowRef.current.setContent(pizzeriaPopupHtml(pizzeria));
+      infoWindowRef.current.open({ map, anchor: marker });
+    },
+    [map]
+  );
+
+  const handleOpenInfo = useCallback(
+    (pizzeria: GeocodedPizzeria, marker: google.maps.marker.AdvancedMarkerElement) => {
+      onSelectPizzeria?.(pizzeria.id);
+      openInfo(pizzeria, marker);
+    },
+    [onSelectPizzeria, openInfo]
+  );
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      focusPizzeria(id: string) {
+        const marker = markersRef.current.get(id);
+        const pizzeria = geocoded.find((p) => p.id === id);
+        if (!marker || !map || !pizzeria) return;
+        if (marker.position) {
+          map.panTo(toLatLngLiteral(marker.position));
+          if ((map.getZoom() ?? 0) < FOCUS_ZOOM) map.setZoom(FOCUS_ZOOM);
+        }
+        openInfo(pizzeria, marker);
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [map, geocoded, openInfo]
+  );
+
+  // Explicit `center` always wins; otherwise re-pan/zoom to the user's
+  // location whenever it's (re)set (e.g. on auto-geolocation or clicking
+  // "Near Me"), without fighting the user's own panning on every render.
+  const recenterTarget =
+    center != null
+      ? { lat: center[0], lng: center[1] }
+      : userLocation
+        ? { lat: userLocation.lat, lng: userLocation.lng }
+        : null;
+  const recenterZoom = center != null ? zoom : USER_LOCATION_ZOOM;
 
   return (
-    <MapContainer
-      center={mapCenter}
-      zoom={userLocation ? 13 : zoom}
-      maxZoom={MAX_ZOOM}
-      style={{ height: "500px", width: "100%" }}
-      className="rounded border"
-    >
-      <TileLayer
-        attribution={TILE_ATTRIBUTION}
-        url={TILE_URL}
-        maxZoom={MAX_ZOOM}
-        maxNativeZoom={MAX_ZOOM}
-      />
-      <MapInstanceCapture onMap={handleMap} />
+    <>
+      {recenterTarget && (
+        <MapRecenterOnChange center={recenterTarget} zoom={recenterZoom} />
+      )}
       <ClusteredPizzeriaMarkers
         pizzerias={geocoded}
         selectedId={selectedId}
-        onSelect={onSelectPizzeria}
-        clusterGroupRef={clusterGroupRef}
+        onOpenInfo={handleOpenInfo}
         markersRef={markersRef}
       />
-      {userLocation && (
-        <Marker position={[userLocation.lat, userLocation.lng]} icon={USER_ICON}>
-          <Popup>You are here</Popup>
-        </Marker>
-      )}
-    </MapContainer>
+      <UserLocationMarker position={userLocation ?? null} />
+    </>
+  );
+}
+
+function PizzeriaMapImpl(
+  props: PizzeriaMapProps,
+  ref: React.Ref<PizzeriaMapHandle>
+) {
+  const { userLocation, center, zoom = 4 } = props;
+  const initialCenter =
+    center != null
+      ? { lat: center[0], lng: center[1] }
+      : userLocation
+        ? { lat: userLocation.lat, lng: userLocation.lng }
+        : DEFAULT_CENTER;
+  const initialZoom = userLocation ? USER_LOCATION_ZOOM : zoom;
+
+  if (!GOOGLE_MAPS_API_KEY) {
+    return (
+      <div className="h-[500px] w-full rounded border bg-gray-100 flex items-center justify-center text-sm text-gray-500 p-4 text-center">
+        Map unavailable: set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (and
+        NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID) to enable the Google Maps view.
+      </div>
+    );
+  }
+
+  return (
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY}>
+      <GoogleMap
+        mapId={GOOGLE_MAPS_MAP_ID || undefined}
+        defaultCenter={initialCenter}
+        defaultZoom={initialZoom}
+        style={{ height: "500px", width: "100%" }}
+        className="rounded border"
+        gestureHandling="greedy"
+        disableDefaultUI={false}
+      >
+        <MapContent {...props} handleRef={ref} />
+      </GoogleMap>
+    </APIProvider>
   );
 }
 
