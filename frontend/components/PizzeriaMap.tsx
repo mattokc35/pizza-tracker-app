@@ -377,17 +377,23 @@ function PizzeriaMapImpl(
 
   return (
     <APIProvider apiKey={GOOGLE_MAPS_API_KEY}>
-      <GoogleMap
-        mapId={GOOGLE_MAPS_MAP_ID || undefined}
-        defaultCenter={initialCenter}
-        defaultZoom={initialZoom}
-        style={{ height: "500px", width: "100%" }}
-        className="rounded border"
-        gestureHandling="greedy"
-        disableDefaultUI={false}
-      >
-        <MapContent {...props} handleRef={ref} />
-      </GoogleMap>
+      {/* @vis.gl/react-google-maps's <Map> drops its `style` prop entirely
+          whenever `className` is also set (see its source: `style:
+          className ? undefined : combinedStyle`), so the height/width must
+          be applied to a wrapping element instead of passing both props
+          directly to <Map>. */}
+      <div className="h-[500px] w-full rounded border overflow-hidden">
+        <GoogleMap
+          mapId={GOOGLE_MAPS_MAP_ID || undefined}
+          defaultCenter={initialCenter}
+          defaultZoom={initialZoom}
+          style={{ height: "100%", width: "100%" }}
+          gestureHandling="greedy"
+          disableDefaultUI={false}
+        >
+          <MapContent {...props} handleRef={ref} />
+        </GoogleMap>
+      </div>
     </APIProvider>
   );
 }
