@@ -12,9 +12,16 @@ export default async function ProfilePage({
 }: {
   params: { username: string };
 }) {
+  // Next.js's app router doesn't reliably decode every percent-escaped
+  // character in a dynamic segment (e.g. Auth0 usernames derived from a
+  // `sub` like "google-oauth2|123" keep a literal "%7C" in params.username
+  // instead of "|"). Decoding here (a no-op for already-decoded segments)
+  // avoids double-encoding when getUserProfile re-encodes it for the
+  // backend request.
+  const username = decodeURIComponent(params.username);
   let profile;
   try {
-    profile = await getUserProfile(params.username);
+    profile = await getUserProfile(username);
   } catch (err) {
     // getPizzeria-style thrown Error carries the HTTP status in its message.
     if (err instanceof Error && err.message.includes("(404)")) {
