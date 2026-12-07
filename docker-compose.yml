@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
     ports:
-      - "8000:8000"
+      - "8001:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -47,7 +47,7 @@ services:
         required: false
     environment:
       # Browser-side fetches go through the host-mapped port.
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8001
       # Server Component fetches run inside this container, so they must
       # reach the backend via its service name, not "localhost".
       API_URL: http://backend:8000
