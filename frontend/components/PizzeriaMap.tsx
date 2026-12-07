@@ -4,7 +4,10 @@ import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 
 import L from "leaflet";
-import "leaflet.markercluster";
+// leaflet.markercluster v2 is a pure-ESM rewrite that no longer monkey-patches
+// `L` with `L.markerClusterGroup()` (that was the v1 UMD build's behavior);
+// it exports the class directly instead.
+import { MarkerClusterGroup } from "leaflet.markercluster";
 import { useEffect } from "react";
 import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 
@@ -43,7 +46,7 @@ function ClusteredPizzeriaMarkers({ pizzerias }: { pizzerias: GeocodedPizzeria[]
   const map = useMap();
 
   useEffect(() => {
-    const clusterGroup = L.markerClusterGroup();
+    const clusterGroup = new MarkerClusterGroup();
 
     for (const pizzeria of pizzerias) {
       const marker = L.marker([pizzeria.lat, pizzeria.lng], { icon: DEFAULT_ICON });
@@ -59,9 +62,16 @@ function ClusteredPizzeriaMarkers({ pizzerias }: { pizzerias: GeocodedPizzeria[]
       clusterGroup.addLayer(marker);
     }
 
-    map.addLayer(clusterGroup);
+    // leaflet.markercluster v2 ships its own TypeScript types written against
+    // Leaflet's newer (v2-beta) type style, which don't structurally match
+    // the stable @types/leaflet (DefinitelyTyped) definitions used for our
+    // pinned leaflet@1.9.x — the runtime API (addLayer/removeLayer) is
+    // identical to any other Layer, so this cast just bridges the two type
+    // sources.
+    const layer = clusterGroup as unknown as L.Layer;
+    map.addLayer(layer);
     return () => {
-      map.removeLayer(clusterGroup);
+      map.removeLayer(layer);
     };
   }, [map, pizzerias]);
 
