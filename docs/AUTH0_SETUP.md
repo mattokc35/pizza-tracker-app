@@ -89,3 +89,45 @@ curl -H "Authorization: Bearer <token from above>" http://localhost:8000/me
 With `AUTH_STUB_MODE=false`, the backend will verify this token's
 signature/issuer/audience via JWKS (see `backend/app/auth.py`) instead of
 returning the mock user.
+
+## 4. Role-based access control (RBAC) via a custom claim
+
+Phase 3 adds `Regular User` / `Moderator` / `Admin` roles. The backend
+uses a **hybrid** source of truth (`backend/app/auth.py`,
+`_resolve_effective_role`):
+
+1. If the verified JWT carries the namespaced custom claim
+   `https://pizza-tracker/roles` (a string or array of strings matching
+   `user` / `moderator` / `admin`), that value wins.
+2. Otherwise it falls back to the `users.role` column in Postgres.
+
+This means RBAC is fully functional today via the DB column (see
+`backend/scripts/seed_admin.py` to bootstrap the first admin, or the
+admin-only `PATCH /users/{id}/role` endpoint), with no live Auth0 tenant
+required. Once a real tenant is configured, wiring up the claim lets Auth0
+itself be the role source of truth instead:
+
+1. **Auth0 Dashboard → Actions → Library → Build Custom** (Post-Login
+   trigger):
+
+   ```js
+   exports.onExecutePostLogin = async (event, api) => {
+     const roles = (event.authorization && event.authorization.roles) || [];
+     api.accessToken.setCustomClaim("https://pizza-tracker/roles", roles);
+   };
+   ```
+
+2. **User Management → Roles**: create `user`, `moderator`, `admin` roles
+   (names must match `backend/app/models.py`'s `UserRole` enum values
+   exactly) and assign them to users under **User Management → Users →
+   [user] → Roles**.
+3. Attach the Action to the **Post-Login** flow under **Actions → Flows**.
+4. Confirm it works by decoding a fresh access token (e.g. at
+   https://jwt.io) and checking for the `https://pizza-tracker/roles`
+   claim, then calling a moderator-gated endpoint
+   (e.g. `DELETE /pizzerias/{id}`) with that token.
+
+Note the claim takes precedence over the DB column but never writes back
+to it — promoting/demoting via Auth0 roles does not change `users.role`,
+so keep both in sync manually if you rely on the claim as the primary
+source of truth.

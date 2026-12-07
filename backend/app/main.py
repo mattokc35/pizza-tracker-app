@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import me, pizzerias, ratings, slices
+from app.routers import me, moderation, pizzerias, ratings, slices, users
 
 app = FastAPI(title="Pizza Tracker API", version="0.1.0")
 
@@ -14,9 +14,12 @@ app.add_middleware(
 )
 
 app.include_router(me.router)
+app.include_router(users.router)
 app.include_router(pizzerias.router)
 app.include_router(slices.router)
 app.include_router(ratings.router)
+app.include_router(ratings.rating_router)
+app.include_router(moderation.router)
 
 
 @app.get("/health", tags=["health"])

@@ -14,7 +14,15 @@ from app.geocoding import haversine_distance_miles
 # Only columns that are always populated are used for the "overall" average,
 # so a rating missing the optional reheat_quality/speed_of_service fields
 # doesn't skew results toward/away from those attributes.
-from app.models import ALL_RATING_FIELDS, REQUIRED_RATING_FIELDS, Pizzeria, Rating, Slice
+from app.models import (
+    ALL_RATING_FIELDS,
+    REQUIRED_RATING_FIELDS,
+    Pizzeria,
+    Rating,
+    RatingFlag,
+    Slice,
+    User,
+)
 
 MILES_TO_METERS = 1609.344
 
@@ -188,4 +196,75 @@ __all__ = [
     "compute_pizzeria_average_rating",
     "compute_average_ratings_for_pizzerias",
     "list_pizzerias_near",
+    "compute_user_profile_stats",
+    "list_pending_flags",
 ]
+
+
+# Thresholds for the (deliberately simple, on-the-fly computed, no stored
+# stat columns) profile badges. Tunable without any migration.
+TOP_REVIEWER_RANK = 3  # top-N reviewers by rating count earn "Top Reviewer"
+PROLIFIC_REVIEWER_MIN_RATINGS = 10
+PIZZA_EXPLORER_MIN_PIZZERIAS = 5
+
+
+def compute_user_profile_stats(db: Session, user: User) -> dict:
+    """Public profile stats + badges for ``user``, computed on the fly from
+    ratings/pizzerias (consistent with the rating-aggregate convention: no
+    stored/cached stat columns)."""
+    rating_count = (
+        db.query(func.count(Rating.id)).filter(Rating.user_id == user.id).scalar()
+        or 0
+    )
+    pizzerias_rated_count = (
+        db.query(func.count(func.distinct(Slice.pizzeria_id)))
+        .select_from(Rating)
+        .join(Slice, Slice.id == Rating.slice_id)
+        .filter(Rating.user_id == user.id)
+        .scalar()
+        or 0
+    )
+
+    badges: list[str] = []
+    if rating_count > 0:
+        # Rank by rating count across all users (ties share the rank), to
+        # decide the "Top Reviewer" badge.
+        rows = (
+            db.query(Rating.user_id, func.count(Rating.id).label("count"))
+            .group_by(Rating.user_id)
+            .order_by(func.count(Rating.id).desc())
+            .all()
+        )
+        distinct_counts = sorted({count for _, count in rows}, reverse=True)
+        if rating_count in distinct_counts[:TOP_REVIEWER_RANK]:
+            badges.append("Top Reviewer")
+    if rating_count >= PROLIFIC_REVIEWER_MIN_RATINGS:
+        badges.append("Prolific Reviewer")
+    if pizzerias_rated_count >= PIZZA_EXPLORER_MIN_PIZZERIAS:
+        badges.append("Pizza Explorer")
+
+    return {
+        "username": user.username,
+        "role": user.role,
+        "created_at": user.created_at,
+        "rating_count": rating_count,
+        "pizzerias_rated_count": pizzerias_rated_count,
+        "badges": badges,
+    }
+
+
+def list_pending_flags(
+    db: Session, status_filter: str | None, page: int, page_size: int
+) -> tuple[list[RatingFlag], int]:
+    """Moderation queue: flags optionally filtered by status, newest first."""
+    query = db.query(RatingFlag)
+    if status_filter is not None:
+        query = query.filter(RatingFlag.status == status_filter)
+    total = query.count()
+    items = (
+        query.order_by(RatingFlag.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return items, total
