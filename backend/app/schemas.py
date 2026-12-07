@@ -44,6 +44,9 @@ class PizzeriaOut(BaseModel):
     created_by: uuid.UUID
     created_at: datetime
     updated_at: datetime
+    # Populated only when the list was fetched via a "near me" geo-distance
+    # search (lat/lng/radius_miles query params on GET /pizzerias).
+    distance_miles: Optional[float] = None
 
 
 class PizzeriaListOut(BaseModel):

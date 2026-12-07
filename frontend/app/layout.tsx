@@ -25,6 +25,9 @@ export default function RootLayout({
               <a href="/pizzerias/new" className="text-sm text-blue-600 hover:underline">
                 Add Pizzeria
               </a>
+              <a href="/map" className="text-sm text-blue-600 hover:underline">
+                Map
+              </a>
               <NavAuth />
             </nav>
           </header>

@@ -9,13 +9,40 @@ def test_create_and_list_pizzerias(client):
     assert create_resp.status_code == 201
     created = create_resp.json()
     assert created["name"] == "Lucali"
-    assert created["lat"] is None
+    # An address was supplied, so it gets geocoded (stub geocoder in
+    # AUTH_STUB_MODE/no API key) rather than left null.
+    assert created["lat"] is not None
+    assert created["lng"] is not None
 
     list_resp = client.get("/pizzerias")
     assert list_resp.status_code == 200
     body = list_resp.json()
     assert body["total"] == 1
     assert body["items"][0]["name"] == "Lucali"
+
+
+def test_create_pizzeria_without_address_stays_ungeocoded(client):
+    create_resp = client.post("/pizzerias", json={"name": "No Address Pizza"})
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    assert created["lat"] is None
+    assert created["lng"] is None
+
+
+def test_create_pizzeria_with_explicit_coords_skips_geocoding(client):
+    create_resp = client.post(
+        "/pizzerias",
+        json={
+            "name": "Explicit Coords Pizza",
+            "address": "123 Somewhere St",
+            "lat": 10.0,
+            "lng": 20.0,
+        },
+    )
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    assert created["lat"] == 10.0
+    assert created["lng"] == 20.0
 
 
 def test_get_pizzeria_detail_includes_computed_average_rating(client):
