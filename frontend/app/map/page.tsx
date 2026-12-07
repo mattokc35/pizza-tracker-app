@@ -31,11 +31,37 @@ export default function MapPage() {
 
   const mapRef = useRef<PizzeriaMapHandle | null>(null);
   const listItemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const hasAutoLocatedRef = useRef(false);
 
   useEffect(() => {
     listPizzerias(1, 100)
       .then((result) => setPizzerias(result.items))
       .catch(() => setLoadError("Could not reach the backend API."));
+  }, []);
+
+  // Auto-center on the user's location (and auto-run Near Me) as soon as the
+  // page loads, so they don't have to click the button every time just to
+  // see what's nearby. Silently keeps the default nationwide view if
+  // geolocation is unsupported, denied, or fails — the manual "Near Me"
+  // button is still there if they want to retry.
+  useEffect(() => {
+    if (hasAutoLocatedRef.current) return;
+    hasAutoLocatedRef.current = true;
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        handleNearMe({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+      },
+      () => {
+        // Silent fallback: keep whatever pizzerias/default center we already have.
+      },
+      { enableHighAccuracy: true, timeout: 10_000 }
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleNearMe(coords: Coordinates) {
