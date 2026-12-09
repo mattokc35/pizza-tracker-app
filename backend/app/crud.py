@@ -18,6 +18,7 @@ from app.geocoding import haversine_distance_miles
 from app.models import (
     ALL_RATING_FIELDS,
     REQUIRED_RATING_FIELDS,
+    PhotoFlag,
     Pizzeria,
     Rating,
     RatingFlag,
@@ -201,6 +202,7 @@ __all__ = [
     "normalize_username_candidate",
     "unique_username",
     "list_pending_flags",
+    "list_pending_photo_flags",
 ]
 
 
@@ -296,6 +298,24 @@ def list_pending_flags(
     total = query.count()
     items = (
         query.order_by(RatingFlag.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return items, total
+
+
+def list_pending_photo_flags(
+    db: Session, status_filter: str | None, page: int, page_size: int
+) -> tuple[list[PhotoFlag], int]:
+    """Photo moderation queue: flags optionally filtered by status, newest
+    first. Mirrors list_pending_flags for rating flags."""
+    query = db.query(PhotoFlag)
+    if status_filter is not None:
+        query = query.filter(PhotoFlag.status == status_filter)
+    total = query.count()
+    items = (
+        query.order_by(PhotoFlag.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()

@@ -176,7 +176,7 @@ export function createSlice(pizzeriaId: string, styleName: string) {
 }
 
 export function submitRating(sliceId: string, input: RatingInput) {
-  return request(`/slices/${sliceId}/ratings`, {
+  return request<RatingDetail>(`/slices/${sliceId}/ratings`, {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -215,6 +215,144 @@ export function deleteSlice(pizzeriaId: string, sliceId: string) {
 
 export function deleteRating(ratingId: string) {
   return request<void>(`/ratings/${ratingId}`, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// Photos (Phase 4 — Media)
+// ---------------------------------------------------------------------------
+export type PhotoStatus = "awaiting_upload" | "processing" | "ready" | "rejected";
+export type PhotoModerationStatus = "visible" | "removed";
+export type PhotoTagSource = "ai" | "manual";
+
+export interface PhotoTag {
+  id: string;
+  label: string;
+  confidence: number;
+  source: PhotoTagSource;
+}
+
+export interface Photo {
+  id: string;
+  rating_id: string;
+  uploaded_by: string;
+  status: PhotoStatus;
+  moderation_status: PhotoModerationStatus;
+  width: number | null;
+  height: number | null;
+  cdn_url: string | null;
+  tags: PhotoTag[];
+  created_at: string;
+}
+
+export interface PhotoPresignResult {
+  photo_id: string;
+  upload_url: string;
+  required_headers: Record<string, string>;
+}
+
+/** Request limits mirroring backend Settings (max_photos_per_rating=5,
+ * max_photo_size_bytes=10MB, allowed_photo_content_types). Exposed here so
+ * the upload UI can validate client-side before hitting the API. */
+export const MAX_PHOTOS_PER_RATING = 5;
+export const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_PHOTO_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+export function presignPhotoUpload(
+  ratingId: string,
+  input: { content_type: string; size_bytes: number }
+) {
+  return request<PhotoPresignResult>(`/ratings/${ratingId}/photos/presign`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** PUTs raw file bytes to a presigned upload URL. Unlike `request()`, this
+ * never attaches an Authorization/JSON header — a real S3 presigned URL
+ * already encodes authorization in its query string, and the dev stub
+ * route doesn't require auth. `uploadUrl` may be absolute (real S3) or
+ * relative (the dev-only stub-storage route), so it's resolved against
+ * the API base URL only when relative. */
+export async function uploadPhotoBytes(
+  uploadUrl: string,
+  file: File,
+  requiredHeaders: Record<string, string>
+): Promise<void> {
+  const absoluteUrl = uploadUrl.startsWith("http")
+    ? uploadUrl
+    : `${resolveBaseUrl()}${uploadUrl}`;
+  const res = await fetch(absoluteUrl, {
+    method: "PUT",
+    body: file,
+    headers: requiredHeaders,
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Photo upload failed (${res.status}): ${body}`);
+  }
+}
+
+export function completePhotoUpload(ratingId: string, photoId: string) {
+  return request<Photo>(
+    `/ratings/${ratingId}/photos/${photoId}/complete`,
+    { method: "POST" }
+  );
+}
+
+export function deletePhoto(ratingId: string, photoId: string) {
+  return request<void>(`/ratings/${ratingId}/photos/${photoId}`, {
+    method: "DELETE",
+  });
+}
+
+export function flagPhoto(
+  photoId: string,
+  input: { reason: FlagReason; notes?: string | null }
+) {
+  return request<PhotoFlag>(`/photos/${photoId}/flags`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface PhotoFlag {
+  id: string;
+  photo_id: string;
+  flagged_by: string;
+  reason: FlagReason;
+  status: FlagStatus;
+  notes: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+export interface PhotoFlagQueueItem extends PhotoFlag {
+  photo: Photo;
+}
+
+export interface PhotoFlagQueueList {
+  items: PhotoFlagQueueItem[];
+  total: number;
+}
+
+export function listPhotoFlags(status: FlagStatus | "all" = "pending") {
+  const params = status === "all" ? "" : `?status=${status}`;
+  return request<PhotoFlagQueueList>(`/moderation/photo-flags${params}`);
+}
+
+export function resolvePhotoFlag(
+  flagId: string,
+  action: "dismiss" | "remove_photo"
+) {
+  return request(`/moderation/photo-flags/${flagId}/resolve`, {
+    method: "POST",
+    body: JSON.stringify({ action }),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -317,6 +455,7 @@ export interface RatingDetail {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  photos: Photo[];
 }
 
 export interface RatingDetailList {

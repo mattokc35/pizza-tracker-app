@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import {
   FlagReason,
+  Photo,
   RatingDetail,
   deleteRating,
+  flagPhoto,
   flagRating,
   listSliceRatings,
 } from "@/lib/api";
@@ -16,6 +18,88 @@ const FLAG_REASONS: { value: FlagReason; label: string }[] = [
   { value: "inaccurate", label: "Inaccurate" },
   { value: "other", label: "Other" },
 ];
+
+function PhotoThumbnail({ photo }: { photo: Photo }) {
+  const [flagState, setFlagState] = useState<
+    "idle" | "choosing" | "saving" | "done" | "error" | "duplicate"
+  >("idle");
+
+  async function handleFlag(reason: FlagReason) {
+    setFlagState("saving");
+    try {
+      await flagPhoto(photo.id, { reason });
+      setFlagState("done");
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("(409)")) {
+        setFlagState("duplicate");
+      } else {
+        setFlagState("error");
+      }
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      {photo.cdn_url && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={photo.cdn_url}
+          alt="Rating photo"
+          className="w-20 h-20 object-cover rounded border"
+        />
+      )}
+      {photo.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {photo.tags.map((tag) => (
+            <span
+              key={tag.id}
+              className="text-[10px] bg-gray-100 text-gray-600 rounded px-1 py-0.5"
+            >
+              {tag.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="text-[10px]">
+        {flagState === "idle" && (
+          <button
+            type="button"
+            onClick={() => setFlagState("choosing")}
+            className="text-red-600 hover:underline"
+          >
+            Flag photo
+          </button>
+        )}
+        {flagState === "choosing" && (
+          <div className="flex flex-wrap gap-1">
+            {FLAG_REASONS.map((r) => (
+              <button
+                key={r.value}
+                type="button"
+                onClick={() => handleFlag(r.value)}
+                className="text-red-600 hover:underline"
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {flagState === "saving" && (
+          <span className="text-gray-400">Flagging…</span>
+        )}
+        {flagState === "done" && (
+          <span className="text-green-600">Flagged</span>
+        )}
+        {flagState === "duplicate" && (
+          <span className="text-gray-400">Already flagged</span>
+        )}
+        {flagState === "error" && (
+          <span className="text-red-600">Could not flag photo</span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function RatingRow({
   rating,
@@ -67,6 +151,14 @@ function RatingRow({
           {new Date(rating.created_at).toLocaleDateString()}
         </p>
       </div>
+
+      {(rating.photos?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {rating.photos.map((photo) => (
+            <PhotoThumbnail key={photo.id} photo={photo} />
+          ))}
+        </div>
+      )}
 
       <div className="flex items-center gap-3 text-xs">
         {flagState === "idle" && (

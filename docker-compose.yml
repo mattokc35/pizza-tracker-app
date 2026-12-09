@@ -1,4 +1,15 @@
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   db:
     image: postgis/postgis:16-3.4
     restart: unless-stopped
@@ -28,10 +39,37 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
     ports:
       - "8001:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+  # Celery worker (Phase 4 — Media): processes photo uploads (EXIF strip +
+  # AI tagging) asynchronously. Shares the backend image/env so it has the
+  # same storage/AI-tagging config.
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: celery -A app.celery_app worker --loglevel=info
+    env_file:
+      - ./backend/.env.example
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - ./backend:/app

@@ -5,7 +5,88 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import FlagReason, FlagStatus, ModerationActionType, UserRole
+from app.models import (
+    FlagReason,
+    FlagStatus,
+    ModerationActionType,
+    PhotoModerationStatus,
+    PhotoStatus,
+    PhotoTagSource,
+    UserRole,
+)
+
+
+# ---------------------------------------------------------------------------
+# Photos (Phase 4 — Media)
+# ---------------------------------------------------------------------------
+class PhotoTagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    label: str
+    confidence: float
+    source: PhotoTagSource
+
+
+class PhotoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    rating_id: uuid.UUID
+    uploaded_by: uuid.UUID
+    status: PhotoStatus
+    moderation_status: PhotoModerationStatus
+    width: Optional[int] = None
+    height: Optional[int] = None
+    # Public (CDN-fronted in real S3 mode) URL, populated once processing
+    # has finished (status == ready); None while awaiting upload/processing
+    # or if rejected.
+    cdn_url: Optional[str] = None
+    tags: list[PhotoTagOut] = Field(default_factory=list)
+    created_at: datetime
+
+
+class PhotoPresignRequest(BaseModel):
+    content_type: str
+    size_bytes: int = Field(gt=0)
+
+
+class PhotoPresignOut(BaseModel):
+    photo_id: uuid.UUID
+    upload_url: str
+    required_headers: dict[str, str]
+
+
+class PhotoFlagCreate(BaseModel):
+    reason: FlagReason
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class PhotoFlagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    photo_id: uuid.UUID
+    flagged_by: uuid.UUID
+    reason: FlagReason
+    status: FlagStatus
+    notes: Optional[str] = None
+    created_at: datetime
+    resolved_at: Optional[datetime] = None
+    resolved_by: Optional[uuid.UUID] = None
+
+
+class PhotoFlagQueueItemOut(PhotoFlagOut):
+    photo: PhotoOut
+
+
+class PhotoFlagQueueListOut(BaseModel):
+    items: list[PhotoFlagQueueItemOut]
+    total: int
+
+
+class ResolvePhotoFlagRequest(BaseModel):
+    action: str = Field(description="'dismiss' or 'remove_photo'")
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +275,12 @@ class RatingOut(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    # Only ready + moderation-visible photos (see Rating.visible_photos on
+    # the ORM model) — not-yet-processed or removed photos aren't exposed
+    # here.
+    photos: list[PhotoOut] = Field(
+        default_factory=list, validation_alias="visible_photos"
+    )
 
 
 class RatingListOut(BaseModel):

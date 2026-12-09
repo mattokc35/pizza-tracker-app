@@ -49,6 +49,28 @@ class ModerationActionType(str, enum.Enum):
     delete_pizzeria = "delete_pizzeria"
     delete_slice = "delete_slice"
     change_role = "change_role"
+    remove_photo = "remove_photo"
+    dismiss_photo_flag = "dismiss_photo_flag"
+
+
+class PhotoStatus(str, enum.Enum):
+    """Processing lifecycle of an uploaded photo (separate from
+    moderation_status below)."""
+
+    awaiting_upload = "awaiting_upload"
+    processing = "processing"
+    ready = "ready"
+    rejected = "rejected"
+
+
+class PhotoModerationStatus(str, enum.Enum):
+    visible = "visible"
+    removed = "removed"
+
+
+class PhotoTagSource(str, enum.Enum):
+    ai = "ai"
+    manual = "manual"
 
 
 class User(Base):
@@ -213,6 +235,20 @@ class Rating(Base):
     flags: Mapped[list["RatingFlag"]] = relationship(
         back_populates="rating", cascade="all, delete-orphan"
     )
+    photos: Mapped[list["Photo"]] = relationship(
+        back_populates="rating", cascade="all, delete-orphan"
+    )
+
+    @property
+    def visible_photos(self) -> list["Photo"]:
+        """Photos safe to show to any viewer: processed successfully and
+        not removed by a moderator. Used by schemas.RatingOut.photos."""
+        return [
+            p
+            for p in self.photos
+            if p.status == PhotoStatus.ready
+            and p.moderation_status == PhotoModerationStatus.visible
+        ]
 
 
 class RatingFlag(Base):
@@ -270,3 +306,123 @@ class ModerationAction(Base):
     target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     notes: Mapped[str] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Photo(Base):
+    """A photo attached to a rating (Phase 4 — Media). Uploaded directly to
+    object storage via a presigned URL (see app/routers/photos.py); the
+    Celery ``process_photo`` task then strips EXIF metadata, re-uploads the
+    processed version, and runs AI tagging, flipping ``status`` to
+    ``ready`` (or ``rejected`` on failure)."""
+
+    __tablename__ = "photos"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    rating_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ratings.id"), nullable=False
+    )
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    # Storage key of the current (processed, once ready) object.
+    storage_key: Mapped[str] = mapped_column(String, nullable=False)
+    content_type: Mapped[str] = mapped_column(String, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(nullable=False)
+    width: Mapped[int] = mapped_column(nullable=True)
+    height: Mapped[int] = mapped_column(nullable=True)
+    status: Mapped[PhotoStatus] = mapped_column(
+        Enum(PhotoStatus, name="photo_status"),
+        nullable=False,
+        default=PhotoStatus.awaiting_upload,
+    )
+    moderation_status: Mapped[PhotoModerationStatus] = mapped_column(
+        Enum(PhotoModerationStatus, name="photo_moderation_status"),
+        nullable=False,
+        default=PhotoModerationStatus.visible,
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), onupdate=func.now()
+    )
+
+    rating: Mapped["Rating"] = relationship(back_populates="photos")
+    tags: Mapped[list["PhotoTag"]] = relationship(
+        back_populates="photo", cascade="all, delete-orphan"
+    )
+    flags: Mapped[list["PhotoFlag"]] = relationship(
+        back_populates="photo", cascade="all, delete-orphan"
+    )
+
+    @property
+    def cdn_url(self) -> str | None:
+        """Public (CDN-fronted, in real S3 mode) URL once processing has
+        finished. None while awaiting upload/processing, or if rejected."""
+        if self.status != PhotoStatus.ready:
+            return None
+        from app.storage import get_storage_client
+
+        return get_storage_client().public_url(self.storage_key)
+
+
+class PhotoTag(Base):
+    """An AI-detected (or, in future, moderator-added) attribute tag on a
+    photo (e.g. "burnt crust", "cheese browning")."""
+
+    __tablename__ = "photo_tags"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    photo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String, nullable=False)
+    confidence: Mapped[float] = mapped_column(nullable=False)
+    source: Mapped[PhotoTagSource] = mapped_column(
+        Enum(PhotoTagSource, name="photo_tag_source"),
+        nullable=False,
+        default=PhotoTagSource.ai,
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    photo: Mapped["Photo"] = relationship(back_populates="tags")
+
+
+class PhotoFlag(Base):
+    """A user-reported flag on a (potentially inappropriate) photo, awaiting
+    admin/moderator review. Mirrors RatingFlag's shape/pattern but is kept
+    in its own table/queue (photos have their own moderation decisions,
+    e.g. "remove photo" vs. "delete rating")."""
+
+    __tablename__ = "photo_flags"
+    __table_args__ = (
+        UniqueConstraint("photo_id", "flagged_by", name="uq_photo_flags_photo_user"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    photo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id"), nullable=False
+    )
+    flagged_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    reason: Mapped[FlagReason] = mapped_column(
+        Enum(FlagReason, name="flag_reason"), nullable=False
+    )
+    status: Mapped[FlagStatus] = mapped_column(
+        Enum(FlagStatus, name="flag_status"),
+        nullable=False,
+        default=FlagStatus.pending,
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    resolved_at: Mapped[datetime] = mapped_column(nullable=True)
+    resolved_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+    photo: Mapped["Photo"] = relationship(back_populates="flags")
