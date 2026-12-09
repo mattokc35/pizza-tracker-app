@@ -226,6 +226,7 @@ export interface Me {
   id: string;
   auth0_sub: string;
   username: string;
+  name: string | null;
   email: string;
   role: UserRole;
   created_at: string;
@@ -234,6 +235,7 @@ export interface Me {
 
 export interface UserProfile {
   username: string;
+  name: string | null;
   role: UserRole;
   created_at: string;
   rating_count: number;
@@ -254,6 +256,33 @@ export async function getMe(): Promise<Me | null> {
 
 export function getUserProfile(username: string) {
   return request<UserProfile>(`/users/${encodeURIComponent(username)}`);
+}
+
+/** Fills in `name`/`username` from the Auth0 ID-token-derived profile data
+ * the frontend has (name/nickname/email from `useUser()`), which the
+ * backend can't see from the access token alone. A no-op server-side once
+ * the user has manually edited a field via `updateMyProfile`. Safe to call
+ * on every app load. */
+export function syncProfile(input: {
+  name?: string | null;
+  nickname?: string | null;
+  email?: string | null;
+}) {
+  return request<Me>(`/me/sync-profile`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Self-service edit of the current user's own name/username. */
+export function updateMyProfile(input: {
+  username?: string;
+  name?: string;
+}) {
+  return request<Me>(`/me`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 export function updateUserRole(userId: string, role: UserRole) {

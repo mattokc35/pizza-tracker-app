@@ -4,6 +4,7 @@ Aggregate ratings are intentionally never stored: they're computed here by
 averaging all of a slice's (or pizzeria's) individual rating attribute
 columns and then averaging those per-rating means together.
 """
+import re
 import uuid
 
 from sqlalchemy import func, select, text
@@ -197,6 +198,8 @@ __all__ = [
     "compute_average_ratings_for_pizzerias",
     "list_pizzerias_near",
     "compute_user_profile_stats",
+    "normalize_username_candidate",
+    "unique_username",
     "list_pending_flags",
 ]
 
@@ -245,12 +248,42 @@ def compute_user_profile_stats(db: Session, user: User) -> dict:
 
     return {
         "username": user.username,
+        "name": user.name,
         "role": user.role,
         "created_at": user.created_at,
         "rating_count": rating_count,
         "pizzerias_rated_count": pizzerias_rated_count,
         "badges": badges,
     }
+
+
+_USERNAME_INVALID_CHARS = re.compile(r"[^a-z0-9_]+")
+
+
+def normalize_username_candidate(raw: str) -> str:
+    """Slugify an Auth0 nickname/email-local-part into a username-safe
+    string: lowercase, ``[a-z0-9_]`` only, collapsed/trimmed underscores.
+    Falls back to "user" if nothing usable remains (e.g. an all-emoji
+    nickname), so callers always get a non-empty candidate to dedupe."""
+    candidate = _USERNAME_INVALID_CHARS.sub("_", raw.strip().lower()).strip("_")
+    return candidate or "user"
+
+
+def unique_username(
+    db: Session, candidate: str, *, exclude_user_id: uuid.UUID | None = None
+) -> str:
+    """Return ``candidate``, or ``candidate2``/``candidate3``/... if it (or
+    those) already belong to another user."""
+    username = candidate
+    suffix = 1
+    while True:
+        query = db.query(User).filter(User.username == username)
+        if exclude_user_id is not None:
+            query = query.filter(User.id != exclude_user_id)
+        if query.one_or_none() is None:
+            return username
+        suffix += 1
+        username = f"{candidate}{suffix}"
 
 
 def list_pending_flags(

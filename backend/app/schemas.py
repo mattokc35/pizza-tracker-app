@@ -17,6 +17,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     auth0_sub: str
     username: str
+    name: Optional[str] = None
     email: str
     role: UserRole
     created_at: datetime
@@ -27,12 +28,31 @@ class UserRoleUpdate(BaseModel):
     role: UserRole
 
 
+class MyProfileUpdate(BaseModel):
+    """Self-service edit: either/both field may be omitted to leave as-is."""
+
+    username: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+
+
+class ProfileSyncIn(BaseModel):
+    """Auth0-derived profile fields the frontend has (from the ID-token-
+    backed session) but the backend can't see from the access token alone.
+    Only used to fill in defaults; never overwrites a field the user has
+    manually edited (see User.username_edited / User.name_edited)."""
+
+    name: Optional[str] = None
+    nickname: Optional[str] = None
+    email: Optional[str] = None
+
+
 class UserProfileOut(BaseModel):
     """Public profile: no auth0_sub/email (PII) exposed."""
 
     model_config = ConfigDict(from_attributes=True)
 
     username: str
+    name: Optional[str] = None
     role: UserRole
     created_at: datetime
     rating_count: int

@@ -131,3 +131,19 @@ Note the claim takes precedence over the DB column but never writes back
 to it — promoting/demoting via Auth0 roles does not change `users.role`,
 so keep both in sync manually if you rely on the claim as the primary
 source of truth.
+
+## 5. Display name/username (no Auth0 tenant changes needed)
+
+The backend's access-token verification (`backend/app/auth.py`) typically
+only sees the `sub` claim — not `email`/`name`/`nickname`, which live on
+the **ID token** instead. So `get_or_create_current_user` initially
+creates each user with a placeholder username/email derived from `sub`.
+
+Rather than adding another Auth0 Action/custom claim, the frontend fixes
+this up directly: Next.js's Auth0 SDK session already has the ID token's
+`name`/`nickname`/`email` (via `useUser()`). `lib/useCurrentUser.ts` posts
+these to `POST /me/sync-profile` on every app load, which fills in
+`users.name`/`users.username` — but only for fields the user hasn't
+already edited themselves via `PATCH /me` (see `users.name_edited` /
+`users.username_edited`). This also self-heals any pre-existing users
+created before this feature shipped, the next time they log in.
