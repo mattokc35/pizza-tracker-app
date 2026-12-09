@@ -238,3 +238,83 @@ def test_direct_rating_delete_requires_moderator(client, claims_as):
     claims_as("auth0|mod5", "mod5@example.com", "mod5_user", role="moderator")
     resp = client.delete(f"/ratings/{rating_id}")
     assert resp.status_code == 204
+
+
+# ---------------------------------------------------------------------------
+# Profile sync / self-service name & username editing
+# ---------------------------------------------------------------------------
+def _claims_sub_only(client_app, sub: str):
+    """Simulate an access token with no email/username claims (e.g. a Google
+    OAuth login), as opposed to claims_as which always injects both."""
+    from app.auth import get_current_claims
+
+    client_app.dependency_overrides[get_current_claims] = lambda: {"sub": sub}
+
+
+def test_new_user_from_sub_only_claims_gets_normalized_placeholder_username(client):
+    _claims_sub_only(client.app, "google-oauth2|100161862587508431499")
+    me = client.get("/me").json()
+    # No raw "|" (the character that broke Next.js route decoding) and no
+    # uppercase/odd characters leak into the generated placeholder.
+    assert "|" not in me["username"]
+    assert me["username"] == me["username"].lower()
+
+
+def test_sync_profile_fills_in_name_and_username(client):
+    _claims_sub_only(client.app, "google-oauth2|100161862587508431499")
+    client.get("/me")  # lazily create the user first
+
+    resp = client.post(
+        "/me/sync-profile",
+        json={"name": "Matt O", "nickname": "MattOKC", "email": "mattokc@example.com"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "Matt O"
+    assert body["username"] == "mattokc"
+
+
+def test_sync_profile_dedupes_username_collisions(client, claims_as):
+    claims_as("auth0|existing", "existing@example.com", "mattokc")
+    client.get("/me")  # create the existing "mattokc" user
+
+    _claims_sub_only(client.app, "google-oauth2|200")
+    client.get("/me")
+    resp = client.post("/me/sync-profile", json={"nickname": "mattokc"})
+    assert resp.status_code == 200
+    assert resp.json()["username"] == "mattokc2"
+
+
+def test_sync_profile_does_not_clobber_manually_edited_fields(client):
+    _claims_sub_only(client.app, "google-oauth2|300")
+    client.get("/me")
+    client.patch("/me", json={"username": "custom_name", "name": "Custom Name"})
+
+    resp = client.post(
+        "/me/sync-profile",
+        json={"name": "Auth0 Name", "nickname": "auth0nick"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["username"] == "custom_name"
+    assert body["name"] == "Custom Name"
+
+
+def test_update_my_profile_sets_edit_flags_and_persists(client, claims_as):
+    claims_as("auth0|editor", "editor@example.com", "editor_user")
+    resp = client.patch("/me", json={"name": "Editor Name"})
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Editor Name"
+
+    me = client.get("/me").json()
+    assert me["name"] == "Editor Name"
+
+
+def test_update_my_profile_rejects_duplicate_username(client, claims_as):
+    claims_as("auth0|taken", "taken@example.com", "taken_username")
+    client.get("/me")  # create the "taken_username" user
+
+    claims_as("auth0|wants_it", "wants_it@example.com", "wants_it_user")
+
+    resp = client.patch("/me", json={"username": "taken_username"})
+    assert resp.status_code == 409

@@ -24,6 +24,7 @@ from jose import jwt
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.crud import normalize_username_candidate, unique_username
 from app.database import get_db
 from app.models import User, UserRole
 
@@ -106,21 +107,21 @@ def get_or_create_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     """Resolve the DB ``User`` row for the current request, creating it on
-    first sight (e.g. a brand new Auth0 login)."""
+    first sight (e.g. a brand new Auth0 login).
+
+    The access token verified here usually only carries `sub` (no
+    email/name/nickname claims), so the username/email created here are
+    placeholders; routers.me.sync_profile immediately upgrades them once
+    the frontend posts the Auth0 ID-token-derived profile right after
+    login (see docs/AUTH0_SETUP.md)."""
     sub = claims["sub"]
     user = db.query(User).filter(User.auth0_sub == sub).one_or_none()
     if user is not None:
         return user
 
     email = claims.get("email", f"{sub}@example.com")
-    username = claims.get("username") or email.split("@")[0]
-
-    # Ensure username/email uniqueness even if derived values collide.
-    base_username = username
-    suffix = 1
-    while db.query(User).filter(User.username == username).one_or_none():
-        suffix += 1
-        username = f"{base_username}{suffix}"
+    raw_username = claims.get("username") or email.split("@")[0]
+    username = unique_username(db, normalize_username_candidate(raw_username))
 
     user = User(auth0_sub=sub, username=username, email=email)
     db.add(user)

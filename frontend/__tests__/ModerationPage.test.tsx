@@ -9,6 +9,7 @@ jest.mock("@/lib/api", () => ({
   getMe: jest.fn(),
   listFlags: jest.fn(),
   resolveFlag: jest.fn(),
+  syncProfile: jest.fn(),
 }));
 
 import { useUser } from "@auth0/nextjs-auth0/client";

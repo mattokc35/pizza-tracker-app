@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getUserProfile } from "@/lib/api";
+import ProfileHeader from "./ProfileHeader";
 
 const BADGE_STYLES: Record<string, string> = {
   "Top Reviewer": "bg-yellow-100 text-yellow-800",
@@ -33,7 +34,7 @@ export default async function ProfilePage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">{profile.username}</h1>
+        <ProfileHeader profile={profile} />
         <p className="text-sm text-gray-500">
           Member since{" "}
           {new Date(profile.created_at).toLocaleDateString(undefined, {

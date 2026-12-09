@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useUser } from "@auth0/nextjs-auth0/client";
-import { getMe, Me } from "./api";
+import { getMe, Me, syncProfile } from "./api";
 
 /**
  * Client-side hook exposing the logged-in user's DB record (username,
@@ -28,9 +28,27 @@ export function useCurrentUser(): {
     let cancelled = false;
     setMeLoading(true);
     getMe().then((result) => {
-      if (!cancelled) {
-        setMe(result);
-        setMeLoading(false);
+      if (cancelled) return;
+      setMe(result);
+      setMeLoading(false);
+
+      // The access token the backend verifies usually only carries `sub`
+      // (no email/name/nickname), so brand new/legacy rows get an ugly
+      // sub-derived placeholder username. useUser() has the real ID-token
+      // profile client-side; push it to the backend so it can fill in
+      // name/username defaults — a no-op once the user has edited either
+      // field (see PATCH /me).
+      if (result && (user.name || user.nickname || user.email)) {
+        Promise.resolve(
+          syncProfile({
+            name: user.name ?? null,
+            nickname: user.nickname ?? null,
+            email: user.email ?? null,
+          })
+        ).catch(() => {
+          // Best-effort: a failed sync just leaves the existing
+          // name/username in place until the next successful app load.
+        });
       }
     });
     return () => {

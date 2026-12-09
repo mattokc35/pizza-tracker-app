@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Enum,
     ForeignKey,
     SmallInteger,
@@ -58,8 +59,24 @@ class User(Base):
     )
     # Subject claim ("sub") from the Auth0 JWT. Unique per Auth0 user.
     auth0_sub: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # Unique handle used for profile URLs/lookup (e.g. "mattokc35"). Auto-
+    # derived at signup (see auth.get_or_create_current_user /
+    # routers.me.sync_profile), but self-editable once username_edited=True
+    # stops it from being overwritten by the Auth0-derived default.
     username: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # Human-readable display name ("First Last"), distinct from username.
+    # Nullable: unknown until the frontend's post-login profile sync (which
+    # has the Auth0 ID token's `name` claim; access tokens verified here
+    # don't carry it) supplies one, or the user sets it manually.
+    name: Mapped[str | None] = mapped_column(String, nullable=True)
     email: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # Once True, automatic profile-sync (see routers.me.sync_profile) no
+    # longer overwrites this field with the Auth0-derived value, so a
+    # manual edit (routers.me.update_my_profile) sticks across logins.
+    username_edited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    name_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role"), nullable=False, default=UserRole.user
     )
