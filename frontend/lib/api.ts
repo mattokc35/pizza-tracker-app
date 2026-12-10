@@ -500,3 +500,95 @@ export function resolveFlag(
     body: JSON.stringify({ action }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Recommendations (Phase 5 — Intelligence)
+// ---------------------------------------------------------------------------
+/** All 20 per-attribute importance weights (0-10): 0 ignores an attribute
+ * entirely, 10 weighs it most heavily when scoring a personalized
+ * recommendation. Distinct from a *rating* of an attribute (see
+ * RatingInput) — these say how much a user cares about each attribute,
+ * not how good it was. */
+export interface AttributeWeights {
+  crust_flavor: number;
+  crust_texture: number;
+  crust_consistency: number;
+  char_bake_level: number;
+  chew_crispiness_balance: number;
+  sauce_flavor: number;
+  sauce_viscosity: number;
+  sauce_sweetness_acidity: number;
+  sauce_amount: number;
+  cheese_quality: number;
+  cheese_distribution: number;
+  cheese_grease_level: number;
+  cheese_browning: number;
+  value: number;
+  ingredient_quality: number;
+  freshness: number;
+  slice_size: number;
+  serving_temperature: number;
+  crust_topping_ratio: number;
+  reheat_quality: number;
+  speed_of_service: number;
+}
+
+/** Friendly labels + display order for the 20 attribute weight sliders. */
+export const ATTRIBUTE_WEIGHT_FIELDS: { key: keyof AttributeWeights; label: string }[] = [
+  { key: "crust_flavor", label: "Crust flavor" },
+  { key: "crust_texture", label: "Crust texture" },
+  { key: "crust_consistency", label: "Crust consistency" },
+  { key: "char_bake_level", label: "Char / bake level" },
+  { key: "chew_crispiness_balance", label: "Chew/crispiness balance" },
+  { key: "sauce_flavor", label: "Sauce flavor" },
+  { key: "sauce_viscosity", label: "Sauce viscosity" },
+  { key: "sauce_sweetness_acidity", label: "Sauce sweetness/acidity" },
+  { key: "sauce_amount", label: "Sauce amount" },
+  { key: "cheese_quality", label: "Cheese quality" },
+  { key: "cheese_distribution", label: "Cheese distribution" },
+  { key: "cheese_grease_level", label: "Cheese grease level" },
+  { key: "cheese_browning", label: "Cheese browning" },
+  { key: "value", label: "Value" },
+  { key: "ingredient_quality", label: "Ingredient quality" },
+  { key: "freshness", label: "Freshness" },
+  { key: "slice_size", label: "Slice size" },
+  { key: "serving_temperature", label: "Serving temperature" },
+  { key: "crust_topping_ratio", label: "Crust/topping ratio" },
+  { key: "reheat_quality", label: "Reheat quality" },
+  { key: "speed_of_service", label: "Speed of service" },
+];
+
+export function getMyWeights() {
+  return request<AttributeWeights>(`/me/weights`);
+}
+
+export function updateMyWeights(weights: AttributeWeights) {
+  return request<AttributeWeights>(`/me/weights`, {
+    method: "PUT",
+    body: JSON.stringify(weights),
+  });
+}
+
+export type RecommendationMethod = "collaborative" | "weighted_fallback";
+
+export interface Recommendation {
+  id: string;
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  average_rating: number | null;
+  personalized_score: number;
+  method: RecommendationMethod;
+  attribute_score: number | null;
+  collaborative_score: number | null;
+}
+
+export interface RecommendationList {
+  items: Recommendation[];
+  method_summary: RecommendationMethod;
+}
+
+export function getRecommendations(limit = 20) {
+  return request<RecommendationList>(`/recommendations?limit=${limit}`);
+}

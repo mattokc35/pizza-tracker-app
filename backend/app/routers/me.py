@@ -4,8 +4,15 @@ from sqlalchemy.orm import Session
 from app.auth import get_or_create_current_user
 from app.crud import normalize_username_candidate, unique_username
 from app.database import get_db
-from app.models import User
-from app.schemas import MyProfileUpdate, ProfileSyncIn, UserOut
+from app.models import ALL_RATING_FIELDS, User
+from app.recommendations import get_user_weights, upsert_user_weights
+from app.schemas import (
+    AttributeWeightsIn,
+    AttributeWeightsOut,
+    MyProfileUpdate,
+    ProfileSyncIn,
+    UserOut,
+)
 
 router = APIRouter(tags=["me"])
 
@@ -82,4 +89,30 @@ def update_my_profile(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@router.get("/me/weights", response_model=AttributeWeightsOut)
+def read_my_weights(
+    current_user: User = Depends(get_or_create_current_user),
+    db: Session = Depends(get_db),
+):
+    """Current user's per-attribute recommendation weights (see
+    app.recommendations), defaulted to 5 (neutral) for every attribute if
+    they haven't customized any yet."""
+    return get_user_weights(db, current_user.id)
+
+
+@router.put("/me/weights", response_model=AttributeWeightsOut)
+def update_my_weights(
+    payload: AttributeWeightsIn,
+    current_user: User = Depends(get_or_create_current_user),
+    db: Session = Depends(get_db),
+):
+    """Full replace of the current user's attribute weights — all 20
+    fields are required on every PUT."""
+    weights = {
+        field_name: getattr(payload, field_name) for field_name in ALL_RATING_FIELDS
+    }
+    row = upsert_user_weights(db, current_user.id, weights)
+    return {field_name: getattr(row, field_name) for field_name in ALL_RATING_FIELDS}
 

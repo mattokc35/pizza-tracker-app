@@ -30,6 +30,11 @@ export function NavAuth() {
             My profile
           </a>
         )}
+        {me && (
+          <a href="/for-you" className="text-sm text-blue-600 hover:underline">
+            For You
+          </a>
+        )}
         {isModerator(me) && (
           <a
             href="/moderation"

@@ -78,5 +78,35 @@ class Settings(BaseSettings):
     # running Redis instance.
     celery_task_always_eager: bool = False
 
+    # Recommendation cache (Phase 5 — Intelligence). "stub" (default) keeps
+    # the collaborative-filtering similarity cache in an in-process dict,
+    # same stub-until-configured pattern as geocoding/storage/AI tagging
+    # above, so local dev/CI/pytest never need a running Redis instance.
+    # Set CACHE_PROVIDER=redis (reuses CELERY_BROKER_URL unless
+    # CACHE_REDIS_URL is set) once a shared cache across processes/workers
+    # is needed.
+    cache_provider: str = "stub"
+    cache_redis_url: str = ""
+
+    # Collaborative filtering (Phase 5 — Intelligence) cold-start
+    # thresholds: a user needs at least this many of their own ratings...
+    cf_min_user_ratings: int = 5
+    # ...and at least this many qualifying neighbors (similarity >=
+    # cf_min_similarity, computed over >= cf_min_shared_slices commonly
+    # rated slices)...
+    cf_min_neighbors: int = 2
+    cf_min_similarity: float = 0.3
+    cf_min_shared_slices: int = 2
+    # ...otherwise recommendations fall back to weighted-attribute-only
+    # scoring (method="weighted_fallback" instead of "collaborative").
+    cf_neighbors_per_user: int = 20
+    # TTL for the cached similarity neighbor list, refreshed periodically
+    # by app.tasks.recompute_similarity_cache (see celery_app.py's beat
+    # schedule).
+    cf_cache_ttl_seconds: int = 60 * 60 * 24
+    # How often the Celery beat job (app.tasks.recompute_similarity_cache)
+    # refreshes that cache.
+    cf_similarity_recompute_interval_seconds: int = 60 * 30
+
 
 settings = Settings()
