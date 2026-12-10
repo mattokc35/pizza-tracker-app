@@ -41,6 +41,10 @@ services:
       DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/0
+      # Shares the Redis-backed similarity cache with the `beat`/`worker`
+      # processes (see app/cache.py) instead of each process's own
+      # in-memory stub.
+      CACHE_PROVIDER: redis
     ports:
       - "8001:8000"
     depends_on:
@@ -66,6 +70,32 @@ services:
       DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+  # Celery beat (Phase 5 — Intelligence): periodically enqueues
+  # recompute_similarity_cache to refresh the collaborative-filtering
+  # neighbor cache (see app/recommendations.py, app/celery_app.py). Set
+  # CACHE_PROVIDER=redis so request-time reads and this job share the same
+  # cache instead of each process's own in-memory stub.
+  beat:
+    build: ./backend
+    restart: unless-stopped
+    command: celery -A app.celery_app beat --loglevel=info
+    env_file:
+      - ./backend/.env.example
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pizza:pizza@db:5432/pizza_tracker
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CACHE_PROVIDER: redis
     depends_on:
       db:
         condition: service_healthy

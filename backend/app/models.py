@@ -251,6 +251,82 @@ class Rating(Base):
         ]
 
 
+class UserAttributeWeight(Base):
+    """A user's per-attribute importance weights (Phase 5 — Intelligence),
+    used by the recommendation engine's personalized weighted-attribute
+    scoring (see app/recommendations.py). One row per user, created lazily
+    on first PUT /me/weights; a user with no row yet is treated as having
+    the neutral default (5) for every attribute (see
+    app.recommendations.get_user_weights).
+
+    Weights share the ratings' 0-10 display scale, but are importance
+    weights, not scores: 0 means "ignore this attribute entirely", 10 means
+    "this matters the most to me". They're never averaged into/stored as a
+    rating aggregate — kept in their own table, consistent with the
+    convention that aggregates are computed, not stored."""
+
+    __tablename__ = "user_attribute_weights"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True
+    )
+
+    crust_flavor: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    crust_texture: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    crust_consistency: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    char_bake_level: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    chew_crispiness_balance: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    sauce_flavor: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    sauce_viscosity: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    sauce_sweetness_acidity: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    sauce_amount: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    cheese_quality: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    cheese_distribution: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    cheese_grease_level: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    cheese_browning: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    value: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    ingredient_quality: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    freshness: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    slice_size: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=5)
+    serving_temperature: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    crust_topping_ratio: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    reheat_quality: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+    speed_of_service: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=5
+    )
+
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), onupdate=func.now()
+    )
+
+
 class RatingFlag(Base):
     """A user-reported flag on a (potentially inappropriate/spam/inaccurate)
     rating, awaiting admin/moderator review."""

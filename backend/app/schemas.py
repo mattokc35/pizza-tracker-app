@@ -326,6 +326,72 @@ class ResolveFlagRequest(BaseModel):
     action: str = Field(description="'dismiss' or 'delete_rating'")
 
 
+# ---------------------------------------------------------------------------
+# Recommendations (Phase 5 — Intelligence)
+# ---------------------------------------------------------------------------
+class AttributeWeightsIn(BaseModel):
+    """All 20 attribute weights, 0-10 (importance, not a rating): 0 ignores
+    the attribute entirely, 10 weighs it most heavily. Every field is
+    required so a PUT always fully replaces the user's weight set."""
+
+    crust_flavor: int = Field(ge=0, le=10)
+    crust_texture: int = Field(ge=0, le=10)
+    crust_consistency: int = Field(ge=0, le=10)
+    char_bake_level: int = Field(ge=0, le=10)
+    chew_crispiness_balance: int = Field(ge=0, le=10)
+    sauce_flavor: int = Field(ge=0, le=10)
+    sauce_viscosity: int = Field(ge=0, le=10)
+    sauce_sweetness_acidity: int = Field(ge=0, le=10)
+    sauce_amount: int = Field(ge=0, le=10)
+    cheese_quality: int = Field(ge=0, le=10)
+    cheese_distribution: int = Field(ge=0, le=10)
+    cheese_grease_level: int = Field(ge=0, le=10)
+    cheese_browning: int = Field(ge=0, le=10)
+    value: int = Field(ge=0, le=10)
+    ingredient_quality: int = Field(ge=0, le=10)
+    freshness: int = Field(ge=0, le=10)
+    slice_size: int = Field(ge=0, le=10)
+    serving_temperature: int = Field(ge=0, le=10)
+    crust_topping_ratio: int = Field(ge=0, le=10)
+    reheat_quality: int = Field(ge=0, le=10)
+    speed_of_service: int = Field(ge=0, le=10)
+
+
+class AttributeWeightsOut(AttributeWeightsIn):
+    """Same 20 fields as AttributeWeightsIn; a user with no customized
+    weights yet gets the neutral default (5) for every field (see
+    app.recommendations.get_user_weights) rather than a 404."""
+
+    pass
+
+
+class RecommendationOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    # Overall (unweighted) average rating, same as PizzeriaOut.average_rating
+    # elsewhere — shown for comparison alongside the personalized score.
+    average_rating: Optional[float] = None
+    # 0-10: the blended (or fallback) score this recommendation was ranked
+    # by.
+    personalized_score: float
+    method: str = Field(description="'collaborative' or 'weighted_fallback'")
+    attribute_score: Optional[float] = None
+    collaborative_score: Optional[float] = None
+
+
+class RecommendationListOut(BaseModel):
+    items: list[RecommendationOut]
+    method_summary: str = Field(
+        description=(
+            "'collaborative' if any item used collaborative filtering, "
+            "else 'weighted_fallback' (cold start)"
+        )
+    )
+
+
 class ModerationActionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
