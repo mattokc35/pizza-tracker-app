@@ -33,5 +33,50 @@ class Settings(BaseSettings):
     geocoding_provider: str = "stub"
     google_maps_api_key: str = ""
 
+    # Photo storage (Phase 4 — Media). Same stub-until-configured pattern as
+    # Auth0/geocoding above: with "stub" (the default), uploaded photos are
+    # written to local disk and served from a dev-only FastAPI route, so the
+    # full presigned-upload -> Celery-processing -> CDN-URL pipeline is
+    # exercisable in local dev/CI without real AWS credentials. Set
+    # STORAGE_PROVIDER=s3 plus AWS_S3_BUCKET/AWS_REGION/AWS credentials (and
+    # ideally CLOUDFRONT_DOMAIN) once a real bucket/distribution exist —
+    # nothing else needs to change, get_storage_client() picks the real S3
+    # client automatically.
+    storage_provider: str = "stub"
+    aws_s3_bucket: str = "CHANGE_ME"
+    aws_region: str = "us-east-1"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    # Public CDN hostname in front of the bucket (e.g. "d123abc.cloudfront.net").
+    # Falls back to a direct S3 URL (not recommended for prod) if left blank.
+    cloudfront_domain: str = ""
+    # Local-disk root used only by the stub storage client.
+    stub_storage_dir: str = "./.stub_storage"
+
+    # Photo upload limits, enforced server-side on presign + processing.
+    max_photos_per_rating: int = 5
+    max_photo_size_bytes: int = 10 * 1024 * 1024  # 10 MB
+    max_photo_dimension_px: int = 4096
+    allowed_photo_content_types: tuple[str, ...] = (
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+    )
+
+    # AI photo tagging (Phase 4 — Media). "stub" (default) returns
+    # deterministic fake tags derived from the image bytes, so tagging is
+    # fully exercisable without a real vision API key. Swap in a real
+    # provider later (e.g. AWS Rekognition) behind the same
+    # AITaggingClient interface in app/ai_tagging.py.
+    ai_tagging_provider: str = "stub"
+
+    # Celery / Redis (Phase 4 — Media): async photo processing queue.
+    celery_broker_url: str = "redis://localhost:6379/0"
+    celery_result_backend: str = "redis://localhost:6379/0"
+    # When true, Celery tasks run synchronously in-process instead of via a
+    # worker/broker — used by the test suite so pytest doesn't require a
+    # running Redis instance.
+    celery_task_always_eager: bool = False
+
 
 settings = Settings()

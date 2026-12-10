@@ -5,18 +5,29 @@ user (matching AUTH_STUB_MODE).
 import os
 
 os.environ.setdefault("AUTH_STUB_MODE", "true")
+# Photo processing (Phase 4) runs via Celery; force eager/in-process
+# execution so tests don't need a real Redis broker/worker.
+os.environ.setdefault("CELERY_TASK_ALWAYS_EAGER", "true")
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def _isolated_stub_storage(tmp_path, monkeypatch):
+    """Point the stub storage client at a per-test tmp dir so photo tests
+    don't read/write files under the repo's real .stub_storage/ directory."""
+    monkeypatch.setattr(settings, "stub_storage_dir", str(tmp_path / "stub_storage"))
+
+
 @pytest.fixture()
-def db_session():
+def db_session(monkeypatch):
     # StaticPool keeps a single shared connection alive so the same
     # in-memory SQLite database is visible across the test client's
     # worker-thread requests and the fixture's own session.
@@ -27,6 +38,15 @@ def db_session():
     )
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
+
+    # Photo processing runs the `process_photo` Celery task in eager mode
+    # (see CELERY_TASK_ALWAYS_EAGER above), which opens its own DB session
+    # via `app.database.SessionLocal` rather than the `get_db` dependency.
+    # Point it at this same in-memory engine so the task sees rows the test
+    # just created (instead of trying to reach the real Postgres DB).
+    import app.database as database_module
+
+    monkeypatch.setattr(database_module, "SessionLocal", TestingSessionLocal)
 
     session = TestingSessionLocal()
     try:

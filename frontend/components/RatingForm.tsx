@@ -1,7 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { RatingInput, submitRating } from "@/lib/api";
+import {
+  ALLOWED_PHOTO_CONTENT_TYPES,
+  MAX_PHOTOS_PER_RATING,
+  MAX_PHOTO_SIZE_BYTES,
+  RatingInput,
+  completePhotoUpload,
+  presignPhotoUpload,
+  submitRating,
+  uploadPhotoBytes,
+} from "@/lib/api";
 
 const REQUIRED_FIELDS: { key: keyof RatingInput; label: string }[] = [
   { key: "crust_flavor", label: "Crust Flavor" },
@@ -44,20 +53,75 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
   const [status, setStatus] = useState<"idle" | "saving" | "done" | "error">(
     "idle"
   );
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoUploadStatus, setPhotoUploadStatus] = useState<
+    "idle" | "uploading" | "done" | "error"
+  >("idle");
 
   function setScore(key: string, value: number) {
     setScores((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    setPhotoError(null);
+    if (files.length > MAX_PHOTOS_PER_RATING) {
+      setPhotoError(`You can attach at most ${MAX_PHOTOS_PER_RATING} photos.`);
+      setPhotoFiles([]);
+      e.target.value = "";
+      return;
+    }
+    for (const file of files) {
+      if (!ALLOWED_PHOTO_CONTENT_TYPES.includes(file.type)) {
+        setPhotoError(`${file.name} must be a JPEG, PNG, or WebP image.`);
+        setPhotoFiles([]);
+        e.target.value = "";
+        return;
+      }
+      if (file.size > MAX_PHOTO_SIZE_BYTES) {
+        setPhotoError(`${file.name} exceeds the 10MB size limit.`);
+        setPhotoFiles([]);
+        e.target.value = "";
+        return;
+      }
+    }
+    setPhotoFiles(files);
+  }
+
+  async function uploadPhotos(ratingId: string) {
+    if (photoFiles.length === 0) return;
+    setPhotoUploadStatus("uploading");
+    try {
+      for (const file of photoFiles) {
+        const presigned = await presignPhotoUpload(ratingId, {
+          content_type: file.type,
+          size_bytes: file.size,
+        });
+        await uploadPhotoBytes(
+          presigned.upload_url,
+          file,
+          presigned.required_headers
+        );
+        await completePhotoUpload(ratingId, presigned.photo_id);
+      }
+      setPhotoUploadStatus("done");
+    } catch (err) {
+      console.error(err);
+      setPhotoUploadStatus("error");
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setStatus("saving");
     try {
-      await submitRating(sliceId, {
+      const rating = await submitRating(sliceId, {
         ...(scores as unknown as RatingInput),
         notes: notes || null,
       });
       setStatus("done");
+      await uploadPhotos(rating.id);
     } catch (err) {
       console.error(err);
       setStatus("error");
@@ -99,6 +163,30 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
         />
       </div>
 
+      <div>
+        <label htmlFor="photos" className="block text-sm mb-1">
+          Photos (optional, up to {MAX_PHOTOS_PER_RATING}, JPEG/PNG/WebP,
+          10MB max each)
+        </label>
+        <input
+          id="photos"
+          type="file"
+          accept={ALLOWED_PHOTO_CONTENT_TYPES.join(",")}
+          multiple
+          onChange={handlePhotoChange}
+          className="text-sm"
+        />
+        {photoFiles.length > 0 && (
+          <p className="text-xs text-gray-500 mt-1">
+            {photoFiles.length} photo{photoFiles.length > 1 ? "s" : ""}{" "}
+            selected
+          </p>
+        )}
+        {photoError && (
+          <p className="text-xs text-red-600 mt-1">{photoError}</p>
+        )}
+      </div>
+
       <button
         type="submit"
         disabled={status === "saving"}
@@ -113,6 +201,17 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
       {status === "error" && (
         <p className="text-red-600 text-sm">
           Something went wrong submitting the rating.
+        </p>
+      )}
+      {photoUploadStatus === "uploading" && (
+        <p className="text-gray-500 text-sm">Uploading photos…</p>
+      )}
+      {photoUploadStatus === "done" && (
+        <p className="text-green-600 text-sm">Photos uploaded!</p>
+      )}
+      {photoUploadStatus === "error" && (
+        <p className="text-red-600 text-sm">
+          Rating saved, but one or more photos failed to upload.
         </p>
       )}
     </form>

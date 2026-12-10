@@ -9,6 +9,13 @@ python-jose[cryptography]==3.3.0
 python-multipart==0.0.20
 httpx==0.28.1
 
+# Phase 4 — Media: S3 storage + async photo processing (EXIF strip + AI
+# tagging) via Celery/Redis. See app/storage.py, app/celery_app.py.
+boto3==1.35.90
+celery==5.4.0
+redis==5.2.1
+Pillow==11.0.0
+
 # testing
 pytest==8.3.4
 pytest-cov==6.0.0
