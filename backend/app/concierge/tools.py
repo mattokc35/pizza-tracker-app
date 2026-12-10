@@ -24,6 +24,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.crud import compute_average_ratings_for_pizzerias, list_pizzerias_near
@@ -115,11 +116,18 @@ def search_pizzerias(db: Session, user: User, arguments: dict[str, Any]) -> dict
 
     if slice_style and candidates:
         candidate_ids = [uuid.UUID(c["id"]) for c in candidates]
+        # Users (and the LLM's extracted argument) may write a style with
+        # a hyphen ("thin-crust") or a space ("thin crust") — treat them
+        # as equivalent so a hyphenated query still matches slices stored
+        # with a space (or vice versa).
+        style_normalized = slice_style.replace("-", " ")
         matching_ids = {
             row[0]
             for row in db.query(Slice.pizzeria_id)
             .filter(
-                Slice.style_name.ilike(f"%{slice_style}%"),
+                func.replace(Slice.style_name, "-", " ").ilike(
+                    f"%{style_normalized}%"
+                ),
                 Slice.pizzeria_id.in_(candidate_ids),
             )
             .distinct()

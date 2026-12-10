@@ -49,7 +49,13 @@ def upgrade() -> None:
         sa.Column(
             "conversation_id", postgresql.UUID(as_uuid=True), nullable=False
         ),
-        sa.Column("role", concierge_role, nullable=False),
+        sa.Column(
+            "role",
+            postgresql.ENUM(
+                "user", "assistant", "tool", name="concierge_role", create_type=False
+            ),
+            nullable=False,
+        ),
         sa.Column("content", sa.Text(), nullable=True),
         sa.Column("tool_name", sa.String(), nullable=True),
         sa.Column("tool_payload", postgresql.JSON(), nullable=True),
