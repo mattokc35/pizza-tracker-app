@@ -81,7 +81,9 @@ class StubAITagger:
             seen.add(index)
             confidence = 0.6 + (int.from_bytes(conf_bytes, "big") / 2**32) * 0.4
             results.append(
-                PhotoTagResult(label=TAG_VOCABULARY[index], confidence=round(confidence, 2))
+                PhotoTagResult(
+                    label=TAG_VOCABULARY[index], confidence=round(confidence, 2)
+                )
             )
         return results
 

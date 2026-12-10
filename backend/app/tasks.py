@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import uuid
 
+from app import database
 from app.ai_tagging import get_ai_tagging_client
 from app.celery_app import celery_app
-from app import database
 from app.image_processing import InvalidImageError, strip_exif_and_validate
 from app.models import Photo, PhotoStatus, PhotoTag
 from app.storage import get_storage_client

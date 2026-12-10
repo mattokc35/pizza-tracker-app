@@ -66,7 +66,9 @@ def _jpeg_bytes_with_exif(size=(50, 30), color=(255, 0, 0)) -> bytes:
     return buf.getvalue()
 
 
-def _upload_photo(client, rating_id, *, data: bytes | None = None, content_type="image/jpeg"):
+def _upload_photo(
+    client, rating_id, *, data: bytes | None = None, content_type="image/jpeg"
+):
     data = data if data is not None else _jpeg_bytes_with_exif()
     presign = client.post(
         f"/ratings/{rating_id}/photos/presign",
@@ -222,7 +224,9 @@ def test_delete_photo_allowed_for_moderator(client, claims_as):
     rating_id = _make_pizzeria_slice_and_rating(client)
     photo = _upload_photo(client, rating_id)
 
-    claims_as("auth0|mod_deleter", "mod_deleter@example.com", "mod_deleter", role="moderator")
+    claims_as(
+        "auth0|mod_deleter", "mod_deleter@example.com", "mod_deleter", role="moderator"
+    )
     resp = client.delete(f"/ratings/{rating_id}/photos/{photo['id']}")
     assert resp.status_code == 204
 
@@ -310,7 +314,9 @@ def test_photo_moderation_remove_photo_hides_it_from_rating(client, claims_as):
         f"/photos/{photo['id']}/flags", json={"reason": "inappropriate"}
     ).json()["id"]
 
-    claims_as("auth0|photo_mod2", "photo_mod2@example.com", "photo_mod2", role="moderator")
+    claims_as(
+        "auth0|photo_mod2", "photo_mod2@example.com", "photo_mod2", role="moderator"
+    )
     resolve = client.post(
         f"/moderation/photo-flags/{flag_id}/resolve", json={"action": "remove_photo"}
     )
