@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Enum,
     ForeignKey,
@@ -502,3 +503,63 @@ class PhotoFlag(Base):
     )
 
     photo: Mapped["Photo"] = relationship(back_populates="flags")
+
+
+class ConciergeRole(str, enum.Enum):
+    user = "user"
+    assistant = "assistant"
+    tool = "tool"
+
+
+class ConciergeConversation(Base):
+    """A single AI Concierge chat thread (Phase 6 — AI Concierge), owned by
+    one user. Conversation history is persisted (rather than kept
+    client-side only) so a chat survives a page refresh, same rationale as
+    other durable per-user data in this app."""
+
+    __tablename__ = "concierge_conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), onupdate=func.now()
+    )
+
+    messages: Mapped[list["ConciergeMessage"]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConciergeMessage.created_at",
+    )
+
+
+class ConciergeMessage(Base):
+    """One turn in a concierge conversation: a user message, an assistant
+    reply, or a tool-call result. Tool messages record which tool ran
+    (``tool_name``) and its structured JSON output (``tool_payload``) so
+    the frontend can re-render result cards from history, not just the
+    assistant's prose."""
+
+    __tablename__ = "concierge_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("concierge_conversations.id"), nullable=False
+    )
+    role: Mapped[ConciergeRole] = mapped_column(
+        Enum(ConciergeRole, name="concierge_role"), nullable=False
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=True)
+    tool_name: Mapped[str] = mapped_column(String, nullable=True)
+    tool_payload: Mapped[dict] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    conversation: Mapped["ConciergeConversation"] = relationship(
+        back_populates="messages"
+    )

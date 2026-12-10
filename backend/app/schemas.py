@@ -402,3 +402,59 @@ class ModerationActionOut(BaseModel):
     target_id: uuid.UUID
     notes: Optional[str] = None
     created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# AI Concierge (Phase 6 — AI Concierge)
+# ---------------------------------------------------------------------------
+class ConciergeResultCardOut(BaseModel):
+    """A single pizzeria "card" surfaced alongside the concierge's prose
+    reply, built from a tool's structured result (see
+    app/concierge/tools.py) — never free-form text from the LLM."""
+
+    id: uuid.UUID
+    name: str
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    average_rating: Optional[float] = None
+    distance_miles: Optional[float] = None
+    personalized_score: Optional[float] = None
+    method: Optional[str] = None
+
+
+class ConciergeMessageIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: Optional[uuid.UUID] = None
+
+
+class ConciergeMessageOut(BaseModel):
+    conversation_id: uuid.UUID
+    reply: str
+    results: list[ConciergeResultCardOut] = Field(default_factory=list)
+
+
+class ConciergeConversationMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    role: str
+    content: Optional[str] = None
+    tool_name: Optional[str] = None
+    created_at: datetime
+
+
+class ConciergeConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConciergeConversationDetailOut(ConciergeConversationOut):
+    messages: list[ConciergeConversationMessageOut] = Field(default_factory=list)
+
+
+class ConciergeConversationListOut(BaseModel):
+    items: list[ConciergeConversationOut]

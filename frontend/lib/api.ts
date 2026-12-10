@@ -592,3 +592,48 @@ export interface RecommendationList {
 export function getRecommendations(limit = 20) {
   return request<RecommendationList>(`/recommendations?limit=${limit}`);
 }
+
+// ---------------------------------------------------------------------------
+// AI Concierge (Phase 6 — AI Concierge)
+// ---------------------------------------------------------------------------
+export interface ConciergeResultCard {
+  id: string;
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  average_rating: number | null;
+  distance_miles: number | null;
+  personalized_score: number | null;
+  method: string | null;
+}
+
+export interface ConciergeMessageResponse {
+  conversation_id: string;
+  reply: string;
+  results: ConciergeResultCard[];
+}
+
+export function sendConciergeMessage(message: string, conversationId?: string) {
+  return request<ConciergeMessageResponse>(`/concierge/messages`, {
+    method: "POST",
+    body: JSON.stringify({
+      message,
+      conversation_id: conversationId ?? null,
+    }),
+  });
+}
+
+export interface ConciergeConversationSummary {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConciergeConversationListResponse {
+  items: ConciergeConversationSummary[];
+}
+
+export function listConciergeConversations() {
+  return request<ConciergeConversationListResponse>(`/concierge/conversations`);
+}
