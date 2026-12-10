@@ -108,5 +108,28 @@ class Settings(BaseSettings):
     # refreshes that cache.
     cf_similarity_recompute_interval_seconds: int = 60 * 30
 
+    # AI Concierge (Phase 6 — AI Concierge). Same stub-until-configured
+    # pattern as Auth0/geocoding/storage/AI-tagging above: "stub" (default)
+    # answers with a deterministic keyword-routed fake "LLM" that still
+    # calls the *real* tool functions (search/near-me/recommendations), so
+    # the full chat -> tool-call -> structured-result pipeline is
+    # exercisable in local dev/CI/pytest without a real OpenAI API key. Set
+    # CONCIERGE_LLM_PROVIDER=openai and OPENAI_API_KEY to a real key to use
+    # OpenAI's chat-completions tool-calling API instead — nothing else
+    # needs to change, get_llm_client() picks the real client
+    # automatically, and falls back to the stub only on a transient
+    # provider failure (not as a silent swap of a real model's output).
+    concierge_llm_provider: str = "stub"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_api_base: str = "https://api.openai.com/v1"
+    # Hard cap on LLM<->tool round trips per user message, so a model that
+    # keeps requesting tool calls can't loop forever / run up cost.
+    concierge_max_tool_hops: int = 4
+    # Per-user request caps enforced via the existing pluggable
+    # CacheClient (see app/cache.py) to bound LLM API cost.
+    concierge_rate_limit_per_minute: int = 10
+    concierge_rate_limit_per_day: int = 100
+
 
 settings = Settings()

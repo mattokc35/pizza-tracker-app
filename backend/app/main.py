@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
+    concierge,
     me,
     moderation,
     photos,
@@ -34,6 +35,7 @@ app.include_router(photos.photo_router)
 app.include_router(photos.moderation_router)
 app.include_router(photos.dev_storage_router)
 app.include_router(recommendations.router)
+app.include_router(concierge.router)
 
 
 @app.get("/health", tags=["health"])

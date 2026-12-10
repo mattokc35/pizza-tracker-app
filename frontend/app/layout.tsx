@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Auth0Provider } from "@auth0/nextjs-auth0/client";
 import { NavAuth } from "@/components/NavAuth";
+import { ConciergeWidget } from "@/components/ConciergeWidget";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -32,6 +33,7 @@ export default function RootLayout({
             </nav>
           </header>
           <main className="max-w-3xl mx-auto px-4 py-6">{children}</main>
+          <ConciergeWidget />
         </Auth0Provider>
       </body>
     </html>
