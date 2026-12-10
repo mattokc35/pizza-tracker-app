@@ -131,5 +131,29 @@ class Settings(BaseSettings):
     concierge_rate_limit_per_minute: int = 10
     concierge_rate_limit_per_day: int = 100
 
+    # Account deletion / data retention (Phase 7 — Privacy & Hardening).
+    # DELETE /me soft-deletes immediately (anonymizes PII, reassigns
+    # authored content to the "Deleted User" placeholder, revokes login)
+    # and sets purge_after = now + this many days. A scheduled Celery beat
+    # job (app.tasks.purge_expired_deleted_users) hard-deletes the user row
+    # itself once that TTL elapses — see docs/DATA_RETENTION.md.
+    account_deletion_retention_days: int = 30
+    # How often the beat job checks for/purges expired deleted accounts.
+    account_deletion_purge_interval_seconds: int = 60 * 60 * 6
+
+    # Observability (Phase 7 — Privacy & Hardening). Same stub-until-
+    # configured pattern as every other integration in this app: Sentry is
+    # only initialized (see app/observability.py) if a DSN is actually set,
+    # so local dev/CI never needs a real Sentry project. Error tracking is
+    # deliberately kept this simple — no Prometheus/Grafana/tracing.
+    sentry_dsn: str = ""
+    sentry_environment: str = "development"
+    sentry_traces_sample_rate: float = 0.0
+    # Logging (CloudWatch-friendly). "json" emits structured, one-line-per-
+    # record logs (what CloudWatch/any log aggregator wants); "text" is the
+    # human-readable default for local dev.
+    log_format: str = "text"
+    log_level: str = "INFO"
+
 
 settings = Settings()

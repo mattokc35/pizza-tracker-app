@@ -39,6 +39,17 @@ def db_session(monkeypatch):
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
 
+    # Normally seeded by Alembic migration 0009 (not run against this
+    # Base.metadata.create_all-built test DB): seed the "Deleted User"
+    # placeholder account deletion (see app.crud.anonymize_and_delete_user)
+    # reassigns content to.
+    from app.crud import ensure_deleted_user_placeholder
+
+    seed_session = TestingSessionLocal()
+    ensure_deleted_user_placeholder(seed_session)
+    seed_session.commit()
+    seed_session.close()
+
     # Photo processing runs the `process_photo` Celery task in eager mode
     # (see CELERY_TASK_ALWAYS_EAGER above), which opens its own DB session
     # via `app.database.SessionLocal` rather than the `get_db` dependency.

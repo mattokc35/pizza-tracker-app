@@ -18,7 +18,14 @@ export default function NewSlicePage({
     setError(null);
     try {
       await createSlice(params.id, styleName);
+      // The pizzeria detail page is a Server Component; without a refresh,
+      // Next.js's client-side router cache would reuse the RSC payload
+      // fetched on the *previous* visit (right after creating the
+      // pizzeria, before this slice existed) and show a stale "No slices
+      // yet." list. router.refresh() must come *after* push so it
+      // invalidates the cache entry for the page we just navigated to.
       router.push(`/pizzerias/${params.id}`);
+      router.refresh();
     } catch {
       setError("Failed to add slice.");
     }

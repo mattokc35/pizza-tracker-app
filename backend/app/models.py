@@ -74,6 +74,25 @@ class PhotoTagSource(str, enum.Enum):
     manual = "manual"
 
 
+# Fixed, well-known UUID for the single system "Deleted User" placeholder
+# row (Phase 7 — Privacy & Hardening). Content a deleted account authored
+# (ratings/photos/flags/moderation actions) is reassigned to this row at
+# deletion time so aggregate scores and audit trails survive the account's
+# own row being purged later (see app/crud.py's anonymize_and_delete_user
+# and app/tasks.py's purge_expired_deleted_users). Seeded by Alembic
+# migration 0009. The id is a fixed uuid5 (not a hand-picked low-valued
+# UUID literal) so every environment derives the identical value from this
+# namespaced string; a hand-picked value such as all-zeros is avoided
+# because some non-native SQLite UUID bind/result paths mishandle values
+# whose byte pattern collides with small integers.
+DELETED_USER_PLACEHOLDER_ID = uuid.uuid5(
+    uuid.NAMESPACE_URL, "https://pizza-tracker.internal/users/deleted-placeholder"
+)
+DELETED_USER_PLACEHOLDER_AUTH0_SUB = "__deleted_user_placeholder__"
+DELETED_USER_PLACEHOLDER_USERNAME = "deleted_user"
+DELETED_USER_PLACEHOLDER_EMAIL = "deleted-user@deleted.invalid"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -103,6 +122,18 @@ class User(Base):
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role"), nullable=False, default=UserRole.user
     )
+    # Account deletion ("right to be forgotten" — Phase 7 — Privacy &
+    # Hardening). Set together by DELETE /me (see routers/me.py):
+    # - deleted_at: when the user requested deletion. Non-null also means
+    #   the account can no longer authenticate (see auth.get_current_claims)
+    #   and its PII (email/name/username) has already been anonymized.
+    # - purge_after: the TTL (deleted_at + settings.account_deletion_retention_days)
+    #   after which the scheduled purge job (app.tasks.purge_expired_deleted_users)
+    #   hard-deletes this row entirely. Content the user authored was
+    #   already reassigned to DELETED_USER_PLACEHOLDER_ID at deletion time,
+    #   so the row itself is the only remaining PII by the time it's purged.
+    deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    purge_after: Mapped[datetime | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now()

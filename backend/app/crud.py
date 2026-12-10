@@ -6,10 +6,12 @@ columns and then averaging those per-rating means together.
 """
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.geocoding import haversine_distance_miles
 
 # Only columns that are always populated are used for the "overall" average,
@@ -17,13 +19,22 @@ from app.geocoding import haversine_distance_miles
 # doesn't skew results toward/away from those attributes.
 from app.models import (
     ALL_RATING_FIELDS,
+    DELETED_USER_PLACEHOLDER_AUTH0_SUB,
+    DELETED_USER_PLACEHOLDER_EMAIL,
+    DELETED_USER_PLACEHOLDER_ID,
+    DELETED_USER_PLACEHOLDER_USERNAME,
     REQUIRED_RATING_FIELDS,
+    ConciergeConversation,
+    ConciergeMessage,
+    ModerationAction,
+    Photo,
     PhotoFlag,
     Pizzeria,
     Rating,
     RatingFlag,
     Slice,
     User,
+    UserAttributeWeight,
 )
 
 MILES_TO_METERS = 1609.344
@@ -321,3 +332,249 @@ def list_pending_photo_flags(
         .all()
     )
     return items, total
+
+
+# ---------------------------------------------------------------------------
+# Account deletion / data retention (Phase 7 — Privacy & Hardening)
+# ---------------------------------------------------------------------------
+def ensure_deleted_user_placeholder(db: Session) -> User:
+    """Get-or-create the single system "Deleted User" row that deleted
+    accounts' content gets reassigned to (see anonymize_and_delete_user).
+    Normally seeded once by Alembic migration 0009; this is a defensive
+    fallback (e.g. a test DB created via Base.metadata.create_all rather
+    than migrations) so the reassignment never hard-fails because the row
+    is missing."""
+    placeholder = db.get(User, DELETED_USER_PLACEHOLDER_ID)
+    if placeholder is not None:
+        return placeholder
+
+    placeholder = User(
+        id=DELETED_USER_PLACEHOLDER_ID,
+        auth0_sub=DELETED_USER_PLACEHOLDER_AUTH0_SUB,
+        username=DELETED_USER_PLACEHOLDER_USERNAME,
+        name="Deleted User",
+        email=DELETED_USER_PLACEHOLDER_EMAIL,
+        username_edited=True,
+        name_edited=True,
+    )
+    db.add(placeholder)
+    db.flush()
+    return placeholder
+
+
+def _reassign_flags_avoiding_unique_conflict(
+    db: Session, flags: list, *, foreign_key_attr: str, placeholder_id: uuid.UUID
+) -> None:
+    """Reassign a list of RatingFlag/PhotoFlag rows' ``flagged_by`` to the
+    placeholder user, deleting a flag instead whenever the placeholder has
+    already flagged the same target (both tables have a unique constraint
+    on (target_id, flagged_by), which a second deleted user's flag on the
+    same target would otherwise violate)."""
+    seen_targets: set[uuid.UUID] = set()
+    target_attr = "rating_id" if hasattr(flags[0], "rating_id") else "photo_id"
+    for flag in flags:
+        target_id = getattr(flag, target_attr)
+        if target_id in seen_targets:
+            db.delete(flag)
+            continue
+        # Does the placeholder already have a flag on this same target
+        # (from a *previously* deleted user)? Delete this one rather than
+        # violate the unique constraint.
+        existing = (
+            db.query(type(flag))
+            .filter(
+                getattr(type(flag), target_attr) == target_id,
+                getattr(type(flag), foreign_key_attr) == placeholder_id,
+            )
+            .one_or_none()
+        )
+        if existing is not None:
+            db.delete(flag)
+            continue
+        setattr(flag, foreign_key_attr, placeholder_id)
+        seen_targets.add(target_id)
+
+
+def anonymize_and_delete_user(db: Session, user: User) -> None:
+    """Account deletion ("right to be forgotten" — DELETE /me):
+    - Reassigns everything the user authored (pizzerias/slices created,
+      ratings, photos, flags, moderation actions) to the system "Deleted
+      User" placeholder, so aggregate scores/photo galleries/audit trails
+      survive even once this user's own row is purged.
+    - Anonymizes directly-identifying profile fields (email/name/username)
+      immediately. ``auth0_sub`` is intentionally left as-is so a repeat
+      login with the same Auth0 identity is recognized and rejected (see
+      app.auth.get_or_create_current_user) rather than silently creating a
+      brand new account; it is erased for good when the row is purged.
+    - Sets deleted_at/purge_after so the scheduled
+      app.tasks.purge_expired_deleted_users job hard-deletes this row
+      after settings.account_deletion_retention_days.
+
+    Idempotent is not required: routers/me.py only calls this once, for a
+    user that isn't already deleted."""
+    placeholder = ensure_deleted_user_placeholder(db)
+
+    db.query(Pizzeria).filter(Pizzeria.created_by == user.id).update(
+        {"created_by": placeholder.id}
+    )
+    db.query(Slice).filter(Slice.created_by == user.id).update(
+        {"created_by": placeholder.id}
+    )
+    db.query(Rating).filter(Rating.user_id == user.id).update(
+        {"user_id": placeholder.id}
+    )
+    db.query(Photo).filter(Photo.uploaded_by == user.id).update(
+        {"uploaded_by": placeholder.id}
+    )
+    # Flags/moderation actions are reassigned (not deleted) so the
+    # moderation audit trail is preserved; resolved_by has no unique
+    # constraint so it can be bulk-updated directly.
+    db.query(RatingFlag).filter(RatingFlag.resolved_by == user.id).update(
+        {"resolved_by": placeholder.id}
+    )
+    db.query(PhotoFlag).filter(PhotoFlag.resolved_by == user.id).update(
+        {"resolved_by": placeholder.id}
+    )
+    db.query(ModerationAction).filter(ModerationAction.actor_id == user.id).update(
+        {"actor_id": placeholder.id}
+    )
+
+    # Personal-only data (not aggregate/shared, unlike ratings/photos above)
+    # is deleted outright rather than reassigned to the placeholder — a
+    # deleted user's private concierge chat history and preference weights
+    # serve no purpose once anonymized, and reassigning them to the shared
+    # placeholder would mix different users' private data together.
+    db.query(UserAttributeWeight).filter(
+        UserAttributeWeight.user_id == user.id
+    ).delete()
+    conversation_ids = [
+        row[0]
+        for row in db.query(ConciergeConversation.id)
+        .filter(ConciergeConversation.user_id == user.id)
+        .all()
+    ]
+    if conversation_ids:
+        db.query(ConciergeMessage).filter(
+            ConciergeMessage.conversation_id.in_(conversation_ids)
+        ).delete(synchronize_session=False)
+        db.query(ConciergeConversation).filter(
+            ConciergeConversation.id.in_(conversation_ids)
+        ).delete(synchronize_session=False)
+
+    rating_flags = (
+        db.query(RatingFlag).filter(RatingFlag.flagged_by == user.id).all()
+    )
+    if rating_flags:
+        _reassign_flags_avoiding_unique_conflict(
+            db,
+            rating_flags,
+            foreign_key_attr="flagged_by",
+            placeholder_id=placeholder.id,
+        )
+    photo_flags = db.query(PhotoFlag).filter(PhotoFlag.flagged_by == user.id).all()
+    if photo_flags:
+        _reassign_flags_avoiding_unique_conflict(
+            db,
+            photo_flags,
+            foreign_key_attr="flagged_by",
+            placeholder_id=placeholder.id,
+        )
+
+    now = datetime.now(timezone.utc)
+    anon_suffix = user.id.hex
+    user.name = None
+    user.name_edited = True
+    user.username = f"deleted_user_{anon_suffix}"
+    user.username_edited = True
+    user.email = f"deleted-{anon_suffix}@deleted.invalid"
+    user.deleted_at = now
+    user.purge_after = now + timedelta(days=settings.account_deletion_retention_days)
+    db.add(user)
+    db.commit()
+
+
+def export_user_data(db: Session, user: User) -> dict:
+    """Data export (GET /me/export): everything this user has authored or
+    that otherwise identifies them, for their own download (GDPR/CCPA-style
+    data portability)."""
+    ratings = db.query(Rating).filter(Rating.user_id == user.id).all()
+    pizzerias_created = (
+        db.query(Pizzeria).filter(Pizzeria.created_by == user.id).all()
+    )
+    slices_created = db.query(Slice).filter(Slice.created_by == user.id).all()
+    photos = db.query(Photo).filter(Photo.uploaded_by == user.id).all()
+    weights = db.get(UserAttributeWeight, user.id)
+    conversations = (
+        db.query(ConciergeConversation)
+        .filter(ConciergeConversation.user_id == user.id)
+        .all()
+    )
+
+    return {
+        "profile": {
+            "id": str(user.id),
+            "username": user.username,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role.value,
+            "created_at": user.created_at.isoformat(),
+        },
+        "ratings": [
+            {
+                "id": str(rating.id),
+                "slice_id": str(rating.slice_id),
+                "notes": rating.notes,
+                "created_at": rating.created_at.isoformat(),
+                **{field: getattr(rating, field) for field in ALL_RATING_FIELDS},
+            }
+            for rating in ratings
+        ],
+        "pizzerias_created": [
+            {
+                "id": str(pizzeria.id),
+                "name": pizzeria.name,
+                "address": pizzeria.address,
+                "created_at": pizzeria.created_at.isoformat(),
+            }
+            for pizzeria in pizzerias_created
+        ],
+        "slices_created": [
+            {
+                "id": str(slice_.id),
+                "pizzeria_id": str(slice_.pizzeria_id),
+                "style_name": slice_.style_name,
+                "created_at": slice_.created_at.isoformat(),
+            }
+            for slice_ in slices_created
+        ],
+        "photos": [
+            {
+                "id": str(photo.id),
+                "rating_id": str(photo.rating_id),
+                "status": photo.status.value,
+                "cdn_url": photo.cdn_url,
+                "created_at": photo.created_at.isoformat(),
+            }
+            for photo in photos
+        ],
+        "concierge_conversations": [
+            {
+                "id": str(conversation.id),
+                "created_at": conversation.created_at.isoformat(),
+                "messages": [
+                    {
+                        "role": message.role.value,
+                        "content": message.content,
+                        "created_at": message.created_at.isoformat(),
+                    }
+                    for message in conversation.messages
+                ],
+            }
+            for conversation in conversations
+        ],
+        "attribute_weights": (
+            {field: getattr(weights, field) for field in ALL_RATING_FIELDS}
+            if weights is not None
+            else None
+        ),
+    }

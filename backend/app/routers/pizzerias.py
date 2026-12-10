@@ -63,6 +63,10 @@ def list_pizzerias(
     ),
     db: Session = Depends(get_db),
 ):
+    # Privacy note (Phase 7 audit): lat/lng here are transient request
+    # params used only to build a PostGIS proximity filter for this single
+    # response. They are never written to the database, a session, or a
+    # log line — no geolocation history is persisted anywhere in this flow.
     if lat is not None and lng is not None:
         items, total = list_pizzerias_near(
             db,

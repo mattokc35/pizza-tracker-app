@@ -8,12 +8,13 @@ visible to other users, it has already been EXIF-stripped and tagged.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 from app import database
 from app.ai_tagging import get_ai_tagging_client
 from app.celery_app import celery_app
 from app.image_processing import InvalidImageError, strip_exif_and_validate
-from app.models import Photo, PhotoStatus, PhotoTag
+from app.models import Photo, PhotoStatus, PhotoTag, User
 from app.recommendations import (
     build_user_slice_vectors,
     cache_neighbors_for_user,
@@ -89,5 +90,35 @@ def recompute_similarity_cache() -> None:
         for user_id in vectors:
             neighbors = compute_neighbors_for_user(db, user_id, vectors=vectors)
             cache_neighbors_for_user(user_id, neighbors)
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.tasks.purge_expired_deleted_users")
+def purge_expired_deleted_users() -> int:
+    """Periodic job (see app.celery_app's beat schedule) enforcing the
+    account-deletion retention policy (docs/DATA_RETENTION.md): hard-
+    deletes any user row whose soft-delete TTL (``purge_after``, set by
+    DELETE /me — see app.crud.anonymize_and_delete_user) has elapsed.
+
+    Safe to run as a straight DELETE by this point: every piece of content
+    the user authored (ratings/photos/flags/moderation actions) was
+    already reassigned to the "Deleted User" placeholder at soft-delete
+    time, so this user's row has no remaining foreign-key references for
+    it to orphan. Returns the number of rows purged (useful for logging/
+    tests)."""
+    db = database.SessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        expired = (
+            db.query(User)
+            .filter(User.deleted_at.isnot(None), User.purge_after <= now)
+            .all()
+        )
+        count = len(expired)
+        for user in expired:
+            db.delete(user)
+        db.commit()
+        return count
     finally:
         db.close()

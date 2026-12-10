@@ -34,6 +34,13 @@ interface NearMeButtonProps {
  * API and reports it to the parent. Handles the "no Geolocation API"
  * environment and permission denial/other errors gracefully (no crash, a
  * readable inline message instead).
+ *
+ * Privacy note (Phase 7 audit): the coordinates from `onLocated` are used
+ * only as transient in-memory query params for a single "near me" search
+ * (see app/pizzerias and app/crud.list_pizzerias_near on the backend).
+ * This component never stores, logs, or sends them anywhere besides that
+ * one search request — no location history is persisted client- or
+ * server-side.
  */
 export function NearMeButton({ onLocated, disabled }: NearMeButtonProps) {
   const [error, setError] = useState<string | null>(null);

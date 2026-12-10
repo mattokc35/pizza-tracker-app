@@ -8,6 +8,7 @@ import {
   updateMyWeights,
 } from "@/lib/api";
 import { useCurrentUser } from "@/lib/useCurrentUser";
+import { AccountSettings } from "@/components/AccountSettings";
 
 /**
  * "Taste preferences" settings page (Phase 5 — Intelligence): lets a
@@ -130,6 +131,8 @@ export default function PreferencesPage() {
       >
         Save preferences
       </button>
+
+      <AccountSettings />
     </div>
   );
 }

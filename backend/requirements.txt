@@ -16,6 +16,10 @@ celery==5.4.0
 redis==5.2.1
 Pillow==11.0.0
 
+# Phase 7 — Privacy & Hardening: observability (Sentry error tracking).
+# No-op unless SENTRY_DSN is configured — see app/observability.py.
+sentry-sdk[fastapi,celery]==2.19.2
+
 # testing
 pytest==8.3.4
 pytest-cov==6.0.0
