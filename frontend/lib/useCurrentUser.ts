@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useUser } from "@auth0/nextjs-auth0/client";
+import { useAuthUser as useUser } from "./useAuthUser";
 import { getMe, Me, syncProfile } from "./api";
 
 /**

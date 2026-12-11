@@ -117,6 +117,16 @@ def get_or_create_current_user(
     sub = claims["sub"]
     user = db.query(User).filter(User.auth0_sub == sub).one_or_none()
     if user is not None:
+        if user.deleted_at is not None:
+            # Account deletion ("right to be forgotten" — Phase 7):
+            # auth0_sub is deliberately left intact at deletion time (see
+            # app.crud.anonymize_and_delete_user) so a repeat login with
+            # the same Auth0 identity is recognized and rejected here,
+            # rather than silently creating a brand new account.
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This account has been deleted",
+            )
         return user
 
     email = claims.get("email", f"{sub}@example.com")

@@ -1,8 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.auth import get_or_create_current_user
-from app.crud import normalize_username_candidate, unique_username
+from app.crud import (
+    anonymize_and_delete_user,
+    export_user_data,
+    normalize_username_candidate,
+    unique_username,
+)
 from app.database import get_db
 from app.models import ALL_RATING_FIELDS, User
 from app.recommendations import get_user_weights, upsert_user_weights
@@ -115,4 +122,44 @@ def update_my_weights(
     }
     row = upsert_user_weights(db, current_user.id, weights)
     return {field_name: getattr(row, field_name) for field_name in ALL_RATING_FIELDS}
+
+
+@router.get("/me/export")
+def export_my_data(
+    current_user: User = Depends(get_or_create_current_user),
+    db: Session = Depends(get_db),
+):
+    """Data export (data portability, GDPR/CCPA-style): a JSON download of
+    everything the current user has authored — profile, ratings, created
+    pizzerias/slices, photo metadata/links, attribute weights, and
+    concierge chat history. Photos are included as CDN links rather than
+    bundled binary data."""
+    data = export_user_data(db, current_user)
+    return Response(
+        content=json.dumps(data, indent=2),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="pizza-tracker-export-{current_user.id}.json"'
+            )
+        },
+    )
+
+
+@router.delete("/me", status_code=204)
+def delete_my_account(
+    current_user: User = Depends(get_or_create_current_user),
+    db: Session = Depends(get_db),
+):
+    """Account deletion ("right to be forgotten"): soft-deletes with a TTL.
+    Anonymizes PII, reassigns authored content to the "Deleted User"
+    placeholder so aggregate data/audit trails survive, and revokes login
+    for this account immediately (see app.auth.get_or_create_current_user).
+    The user row itself is hard-deleted later by a scheduled job once
+    settings.account_deletion_retention_days elapses (see
+    app.tasks.purge_expired_deleted_users, docs/DATA_RETENTION.md)."""
+    if current_user.deleted_at is not None:
+        raise HTTPException(status_code=409, detail="Account already deleted")
+    anonymize_and_delete_user(db, current_user)
+    return Response(status_code=204)
 

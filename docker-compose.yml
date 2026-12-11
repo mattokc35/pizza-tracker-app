@@ -119,6 +119,10 @@ services:
       # Server Component fetches run inside this container, so they must
       # reach the backend via its service name, not "localhost".
       API_URL: http://backend:8000
+      # Phase 7 — Privacy & Hardening: no real Auth0 tenant is configured
+      # for local dev/CI, so simulate a logged-in session (see
+      # lib/useAuthUser.ts) to exercise login-gated UI end-to-end.
+      NEXT_PUBLIC_AUTH_STUB_MODE: "true"
     ports:
       - "3000:3000"
     depends_on:

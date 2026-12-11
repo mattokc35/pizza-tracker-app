@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.observability import add_request_id_middleware, init_observability
 from app.routers import (
     concierge,
     me,
@@ -13,6 +14,8 @@ from app.routers import (
     users,
 )
 
+init_observability()
+
 app = FastAPI(title="Pizza Tracker API", version="0.1.0")
 
 app.add_middleware(
@@ -22,6 +25,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+add_request_id_middleware(app)
 
 app.include_router(me.router)
 app.include_router(users.router)

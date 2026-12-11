@@ -1,6 +1,6 @@
 "use client";
 
-import { useUser } from "@auth0/nextjs-auth0/client";
+import { useAuthUser as useUser } from "@/lib/useAuthUser";
 import { isModerator, useCurrentUser } from "@/lib/useCurrentUser";
 
 /**

@@ -10,6 +10,9 @@ Redis/worker).
 from celery import Celery
 
 from app.config import settings
+from app.observability import init_observability
+
+init_observability(with_celery=True)
 
 celery_app = Celery(
     "pizza_tracker",
@@ -29,6 +32,13 @@ celery_app.conf.beat_schedule = {
     "recompute-similarity-cache": {
         "task": "app.tasks.recompute_similarity_cache",
         "schedule": settings.cf_similarity_recompute_interval_seconds,
+    },
+    # Enforces the account-deletion retention policy (Phase 7 — Privacy &
+    # Hardening): purges any user row past its soft-delete TTL. See
+    # app/tasks.py, docs/DATA_RETENTION.md.
+    "purge-expired-deleted-users": {
+        "task": "app.tasks.purge_expired_deleted_users",
+        "schedule": settings.account_deletion_purge_interval_seconds,
     },
 }
 

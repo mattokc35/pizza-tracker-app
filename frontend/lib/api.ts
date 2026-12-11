@@ -392,6 +392,49 @@ export async function getMe(): Promise<Me | null> {
   }
 }
 
+/** Account deletion ("right to be forgotten" — see DELETE /me,
+ * app/routers/me.py). Soft-deletes the account server-side; the resolved
+ * promise means the request succeeded, not that the row is gone yet. */
+export async function deleteMyAccount(): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${resolveBaseUrl()}/me`, {
+    method: "DELETE",
+    headers: { ...authHeader },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Request to /me failed (${res.status}): ${body}`);
+  }
+}
+
+/** Data export / portability (see GET /me/export, app/routers/me.py).
+ * Fetches the JSON blob directly (bypassing the generic `request()`
+ * helper, which assumes a parsed-JSON return value) and triggers a
+ * browser download using the backend's Content-Disposition filename. */
+export async function downloadMyDataExport(): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${resolveBaseUrl()}/me/export`, {
+    headers: { ...authHeader },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Request to /me/export failed (${res.status}): ${body}`);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const filename = disposition.match(/filename="?([^"]+)"?/)?.[1] ?? "pizza-tracker-export.json";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function getUserProfile(username: string) {
   return request<UserProfile>(`/users/${encodeURIComponent(username)}`);
 }

@@ -5,6 +5,9 @@ backend/*.egg-info/
 backend/.pytest_cache/
 backend/.env
 backend/.stub_storage/
+# Celery beat's local schedule-persistence file (created by `celery beat`
+# when run outside docker-compose, e.g. directly on a dev machine).
+backend/celerybeat-schedule
 frontend/node_modules/
 frontend/.next/
 frontend/.env.local
