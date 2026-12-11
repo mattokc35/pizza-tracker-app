@@ -13,7 +13,7 @@ httpx==0.28.1
 # tagging) via Celery/Redis. See app/storage.py, app/celery_app.py.
 boto3==1.35.90
 celery==5.4.0
-redis==5.2.1
+redis==6.4.0
 Pillow==11.0.0
 
 # Phase 7 — Privacy & Hardening: observability (Sentry error tracking).
