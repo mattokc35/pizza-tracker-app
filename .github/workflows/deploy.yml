@@ -1,0 +1,150 @@
+name: Deploy
+
+# Builds and pushes backend/frontend images to ECR, then updates the ECS
+# service's task definition to the new image and waits for the rollout —
+# per environment. `dev` deploys automatically on every push to master.
+# `staging`/`prod` are gated behind GitHub Environments requiring manual
+# approval (configure protection rules in Settings -> Environments).
+# Auth is GitHub OIDC only — no AWS access keys are stored anywhere.
+#
+# Scale-to-zero note: if an environment's ECS service desired_count is 0
+# (see scale-environment.yml), this workflow still registers the new task
+# definition and updates the service to use it, but no new tasks actually
+# start until the service is scaled back up — that's intentional, it keeps
+# dev/staging always on the latest image without paying for idle compute.
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to deploy (defaults to all)"
+        type: choice
+        options: [all, dev, staging, prod]
+        default: all
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: "us-east-1"
+  PROJECT: "pizza-tracker"
+
+jobs:
+  build-and-push:
+    name: build & push images
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment != ''
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: meta
+        run: echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile.prod
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-backend:${{ steps.meta.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-backend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ steps.meta.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-dev:
+    name: deploy (dev)
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'dev'
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: dev
+          project: ${{ env.PROJECT }}
+          image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+
+  deploy-staging:
+    name: deploy (staging)
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'staging'
+    environment: staging-infra
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: staging
+          project: ${{ env.PROJECT }}
+          image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+
+  deploy-prod:
+    name: deploy (prod)
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'prod'
+    environment: production-infra
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: prod
+          project: ${{ env.PROJECT }}
+          image-tag: ${{ needs.build-and-push.outputs.image-tag }}

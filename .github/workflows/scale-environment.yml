@@ -1,0 +1,65 @@
+name: Scale Environment
+
+# Manually scale an environment's backend+frontend (+redis, which runs as a
+# sidecar in the backend task) ECS services up or down. Use this to scale
+# dev/staging to 0 when idle (saving Fargate cost) and back to 1 when
+# someone needs to use them; prod is always kept >=1 by Terraform and
+# generally shouldn't be scaled to 0 here, but it's not blocked in case a
+# maintenance window needs it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to scale"
+        type: choice
+        options: [dev, staging, prod]
+        required: true
+      desired_count:
+        description: "Desired task count (0 to scale down, 1+ to scale up)"
+        type: number
+        required: true
+        default: 1
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: "us-east-1"
+  PROJECT: "pizza-tracker"
+
+jobs:
+  scale:
+    name: scale (${{ inputs.environment }} -> ${{ inputs.desired_count }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update desired count
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLUSTER="${{ env.PROJECT }}-cluster"
+          for APP in backend frontend; do
+            SERVICE="${{ env.PROJECT }}-${{ inputs.environment }}-${APP}"
+            aws ecs update-service \
+              --cluster "$CLUSTER" \
+              --service "$SERVICE" \
+              --desired-count "${{ inputs.desired_count }}" >/dev/null
+            echo "Set $SERVICE desired count to ${{ inputs.desired_count }}"
+          done
+
+      - name: Wait for stabilization (scale-up only)
+        if: inputs.desired_count != '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLUSTER="${{ env.PROJECT }}-cluster"
+          aws ecs wait services-stable \
+            --cluster "$CLUSTER" \
+            --services "${{ env.PROJECT }}-${{ inputs.environment }}-backend" "${{ env.PROJECT }}-${{ inputs.environment }}-frontend"

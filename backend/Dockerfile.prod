@@ -1,0 +1,45 @@
+# Production image for the FastAPI backend (Phase 8 — Production
+# Infrastructure). Multi-stage build: compile deps in a full image, run in a
+# slim one. The dev Dockerfile (bind-mount + `uvicorn --reload`) is untouched
+# and still used by docker-compose.yml for local development.
+
+FROM python:3.12-slim AS builder
+
+WORKDIR /app
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+FROM python:3.12-slim AS runtime
+
+# Build metadata: set via `--build-arg GIT_SHA=$(git rev-parse HEAD)` in CI so
+# the running image can report exactly what it was built from (useful for
+# confirming an ECS deploy actually rolled out the expected commit).
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+
+RUN addgroup --system app && adduser --system --ingroup app app
+
+WORKDIR /app
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=app:app . .
+
+USER app
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status==200 else 1)"
+
+# Runs DB migrations on container start, then serves the app. Safe to run
+# concurrently across multiple ECS tasks starting at once: Alembic takes an
+# advisory lock around `upgrade head` and later tasks become no-ops once the
+# schema is current.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"]

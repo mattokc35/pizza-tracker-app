@@ -1,0 +1,19 @@
+# Generated locally, never committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Real backend config (bucket/table names are not secret, but these are
+# meant to be generated locally from the *.example files, not committed).
+backend.hcl
+backend-*.hcl
+
+# Never commit real tfvars with actual secrets/overrides.
+*.auto.tfvars
+*.auto.tfvars.json

@@ -1,7 +1,13 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 
 /** @type {import('next').NextConfig} */
-const nextConfig = {};
+const nextConfig = {
+  // Phase 8 — Production Infrastructure: standalone output produces a
+  // minimal self-contained server bundle (server.js + only the node_modules
+  // actually needed at runtime), which the production Dockerfile copies
+  // into a slim final image instead of shipping the full node_modules tree.
+  output: "standalone",
+};
 
 // Phase 7 — Privacy & Hardening: Sentry build-time instrumentation +
 // source map upload. Source map upload is itself a no-op locally/in CI

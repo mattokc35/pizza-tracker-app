@@ -1,0 +1,8 @@
+# Copy to backend.hcl (gitignored) and fill in the bucket/table created
+# by terraform/bootstrap, then:
+#   terraform init -backend-config=backend.hcl
+bucket         = "pizza-tracker-terraform-state"
+key            = "global/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "pizza-tracker-terraform-locks"
+encrypt        = true
