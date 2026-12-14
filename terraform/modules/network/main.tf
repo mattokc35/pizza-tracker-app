@@ -162,9 +162,18 @@ resource "aws_security_group_rule" "rds_from_fargate" {
 }
 
 # ---------------------------------------------------------------------
-# VPC endpoints for S3/ECR — keeps ECR image pulls and S3 access off the
-# public internet path even though tasks have public IPs, and avoids
-# adding further NAT-like cost for well-known, high-traffic AWS APIs.
+# VPC endpoints — S3 only.
+#
+# Interface endpoints for ECR API/DKR and CloudWatch Logs were deliberately
+# left out: Fargate tasks run in *public* subnets with an internet gateway,
+# so they already reach those APIs directly over the public internet at no
+# extra charge. Interface endpoints only pay for themselves when a
+# NAT-less *private* subnet has no other way out — that's not the case
+# here, and 3 endpoints x 2 AZs would otherwise cost ~$44/mo for no
+# practical benefit (image pulls/log delivery already work fine, and
+# traffic to AWS's own API endpoints over the public internet doesn't
+# leave AWS's backbone anyway). The S3 gateway endpoint below is free, so
+# it stays.
 # ---------------------------------------------------------------------
 
 resource "aws_vpc_endpoint" "s3" {
@@ -175,69 +184,5 @@ resource "aws_vpc_endpoint" "s3" {
 
   tags = merge(var.tags, {
     Name = "${var.project}-s3-endpoint"
-  })
-}
-
-resource "aws_security_group" "vpc_endpoints" {
-  name        = "${var.project}-vpc-endpoints"
-  description = "Interface VPC endpoints (ECR API/DKR, CloudWatch Logs)"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "HTTPS from Fargate tasks"
-    from_port       = 443
-    to_port         = 443
-    protocol        = "tcp"
-    security_groups = [aws_security_group.fargate_tasks.id]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(var.tags, {
-    Name = "${var.project}-vpc-endpoints"
-  })
-}
-
-resource "aws_vpc_endpoint" "ecr_api" {
-  vpc_id              = aws_vpc.main.id
-  service_name        = "com.amazonaws.${var.aws_region}.ecr.api"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.public[*].id
-  security_group_ids  = [aws_security_group.vpc_endpoints.id]
-  private_dns_enabled = true
-
-  tags = merge(var.tags, {
-    Name = "${var.project}-ecr-api-endpoint"
-  })
-}
-
-resource "aws_vpc_endpoint" "ecr_dkr" {
-  vpc_id              = aws_vpc.main.id
-  service_name        = "com.amazonaws.${var.aws_region}.ecr.dkr"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.public[*].id
-  security_group_ids  = [aws_security_group.vpc_endpoints.id]
-  private_dns_enabled = true
-
-  tags = merge(var.tags, {
-    Name = "${var.project}-ecr-dkr-endpoint"
-  })
-}
-
-resource "aws_vpc_endpoint" "logs" {
-  vpc_id              = aws_vpc.main.id
-  service_name        = "com.amazonaws.${var.aws_region}.logs"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.public[*].id
-  security_group_ids  = [aws_security_group.vpc_endpoints.id]
-  private_dns_enabled = true
-
-  tags = merge(var.tags, {
-    Name = "${var.project}-logs-endpoint"
   })
 }
