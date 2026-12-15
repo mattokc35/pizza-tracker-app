@@ -40,6 +40,18 @@ variable "deletion_protection" {
   default = true
 }
 
+variable "backup_retention_period" {
+  description = <<-EOT
+    Automated backup retention in days. Defaults to 1 because new/Free
+    Tier-restricted AWS accounts reject CreateDBInstance with
+    FreeTierRestrictionError for any value above the free tier's
+    allowance. Raise this (e.g. to 7) once the account is no longer
+    Free Tier-restricted.
+  EOT
+  type        = number
+  default     = 1
+}
+
 variable "environments" {
   description = "Map of environment name -> { db_name } for the logical databases to provision on the shared instance."
   type = map(object({

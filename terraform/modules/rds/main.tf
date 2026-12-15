@@ -47,7 +47,7 @@ resource "aws_db_instance" "main" {
   publicly_accessible    = false
   multi_az               = false
 
-  backup_retention_period   = 7
+  backup_retention_period   = var.backup_retention_period
   skip_final_snapshot       = false
   final_snapshot_identifier = "${var.project}-db-final"
 
