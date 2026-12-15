@@ -14,6 +14,14 @@
 #   NEW_DB_NAME, NEW_DB_USER, NEW_DB_PASSWORD - the per-env logical DB/role
 set -eu
 
+# Admin commands below don't pass `-d`, so without this libpq would
+# default to a database named after PGUSER ("pizza_admin") — which
+# doesn't exist, only the instance's configured db_name ("postgres")
+# does. That caused every admin psql call to fail with "database
+# \"pizza_admin\" does not exist" (reported as psql exit code 2,
+# indistinguishable from a real connection failure).
+export PGDATABASE=postgres
+
 # A just-created RDS instance can report "available" via the API for a
 # short window before it's actually accepting connections yet (more
 # likely when several db-init tasks for dev/staging/prod all hit it at
