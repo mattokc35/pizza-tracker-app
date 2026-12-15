@@ -19,13 +19,34 @@ variable "environment" {
 }
 
 variable "state_bucket_name" {
-  type    = string
-  default = "pizza-tracker-terraform-state"
+  description = <<-EOT
+    Actual Terraform state bucket name (includes the AWS account ID
+    suffix added by terraform/bootstrap). No default on purpose: a
+    plausible-looking fallback here previously caused environments to
+    silently read/scope against a bucket that doesn't exist. Get the
+    real value with `cd terraform/bootstrap && terraform output -raw
+    state_bucket_name`, or supply it via a gitignored
+    state.auto.tfvars (see state.auto.tfvars.example).
+  EOT
+  type        = string
 }
 
 variable "lock_table_name" {
-  type    = string
-  default = "pizza-tracker-terraform-locks"
+  description = "Must match the table created by terraform/bootstrap."
+  type        = string
+  default     = "pizza-tracker-terraform-locks"
+}
+
+variable "state_bucket_region" {
+  description = <<-EOT
+    Region the Terraform state bucket/lock table actually live in
+    (terraform/bootstrap's aws_region). This is intentionally separate
+    from var.aws_region (the region this environment's infrastructure
+    is deployed in) because the two can differ, e.g. if the bucket
+    name you first picked was already taken in one region and you
+    re-bootstrapped in another.
+  EOT
+  type        = string
 }
 
 variable "frontend_port" {

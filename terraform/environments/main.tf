@@ -40,9 +40,12 @@ locals {
 data "terraform_remote_state" "global" {
   backend = "s3"
   config = {
-    bucket         = var.state_bucket_name
-    key            = "global/terraform.tfstate"
-    region         = var.aws_region
+    bucket = var.state_bucket_name
+    key    = "global/terraform.tfstate"
+    # NOTE: this is the region the *state bucket* lives in
+    # (var.state_bucket_region), not var.aws_region (where this
+    # environment's infrastructure is deployed) — the two can differ.
+    region         = var.state_bucket_region
     dynamodb_table = var.lock_table_name
   }
 }

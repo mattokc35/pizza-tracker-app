@@ -1,0 +1,14 @@
+# Copy to state.auto.tfvars (gitignored — matches *.auto.tfvars in
+# terraform/.gitignore) and fill in with the real values from
+# terraform/bootstrap's outputs:
+#   cd terraform/bootstrap
+#   terraform output -raw state_bucket_name
+#   terraform output -raw lock_table_name
+#
+# Terraform loads *.auto.tfvars automatically on every plan/apply in
+# this directory, so you don't need to pass -var flags by hand (and
+# won't risk silently falling back to a wrong default — these
+# variables have none on purpose).
+
+state_bucket_name = "pizza-tracker-terraform-state-123456789012"
+lock_table_name   = "pizza-tracker-terraform-locks"

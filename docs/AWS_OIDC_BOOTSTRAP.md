@@ -114,18 +114,30 @@ The state bucket's name is `<state_bucket_name var>-<your AWS account ID>`
 (default: `pizza-tracker-terraform-state-<account-id>`) — the account ID
 suffix is required because S3 bucket names must be globally unique across
 *all* AWS accounts, not just yours, and the unsuffixed name is almost
-certainly already taken by someone else. Get the exact value with:
+certainly already taken by someone else. Get the exact values with:
 
 ```bash
 terraform output -raw state_bucket_name
+terraform output -raw lock_table_name
+terraform output -raw aws_region
 ```
 
-Note the `lock_table_name` output too — its value matches the
-`lock_table_name` variable default already wired into
-`terraform/global/variables.tf` and `terraform/environments/variables.tf`,
-so it needs no further config unless you changed it. The `state_bucket_name`
-output, however, is account-specific (see above) and must be copied into
-each `backend*.hcl` file below.
+**Important:** `state_bucket_name`, `lock_table_name`, and (in
+`terraform/environments` only) `state_bucket_region` have **no defaults**
+in `terraform/global`/`terraform/environments` — this is intentional.
+An earlier revision shipped plausible-looking defaults that didn't
+actually match what `terraform/bootstrap` creates (missing the account
+ID suffix, and assuming the state bucket is in the same region as your
+app infrastructure, which isn't guaranteed — e.g. if your first chosen
+bucket name was taken and you re-bootstrapped in a different region).
+That silently misconfigured the OIDC deploy role's IAM policy and broke
+`terraform/environments`' remote-state read. Supplying these explicitly,
+every time, avoids that class of bug recurring.
+
+The least repetitive way to supply them: copy each directory's
+`state.auto.tfvars.example` to `state.auto.tfvars` (gitignored —
+Terraform loads `*.auto.tfvars` automatically on every plan/apply, no
+`-var`/`-var-file` flags needed) and fill in the three outputs above.
 
 ## 4. Apply the global layer once, to adopt the real OIDC role into Terraform
 
@@ -133,9 +145,16 @@ each `backend*.hcl` file below.
 cd terraform/global
 cp backend.hcl.example backend.hcl   # fill in your actual state_bucket_name from step 3
 terraform init -backend-config=backend.hcl
+cp state.auto.tfvars.example state.auto.tfvars   # fill in state_bucket_name + lock_table_name from step 3
 terraform import module.oidc_iam.aws_iam_role.deploy pizza-tracker-github-deploy
 terraform apply
 ```
+
+If you already ran `terraform apply` here before `state.auto.tfvars`
+existed, re-run `terraform apply` now — the OIDC deploy role's IAM
+policy was scoped to the wrong (unsuffixed) bucket/table ARNs until
+this file is in place, which would silently break CI's ability to
+read/write real Terraform state.
 
 The `terraform import` line adopts the role you created by hand in step
 2 into Terraform's state, so `terraform apply` updates it in place
@@ -158,9 +177,15 @@ environment's ECS services + CloudFront distributions per run:
 cd terraform/environments
 cp backend.hcl.example backend-dev.hcl   # same state_bucket_name as step 3; edit key to env/dev/terraform.tfstate
 terraform init -backend-config=backend-dev.hcl
+cp state.auto.tfvars.example state.auto.tfvars   # fill in state_bucket_name, lock_table_name, state_bucket_region from step 3 (one file, shared by dev/staging/prod)
 terraform apply -var-file=envs/dev.tfvars
 terraform output backend_url   # note this for step 6 below
 ```
+
+`state.auto.tfvars` only needs to be created once per checkout — it's
+shared across the dev/staging/prod applies below, since the state
+bucket/lock table/region don't change per environment (only the
+backend key and `envs/<environment>.tfvars` do).
 
 Repeat for staging/prod: copy `backend.hcl.example` to
 `backend-staging.hcl`/`backend-prod.hcl` (set `key` to
