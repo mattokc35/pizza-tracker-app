@@ -14,6 +14,22 @@
 #   NEW_DB_NAME, NEW_DB_USER, NEW_DB_PASSWORD - the per-env logical DB/role
 set -eu
 
+# A just-created RDS instance can report "available" via the API for a
+# short window before it's actually accepting connections yet (more
+# likely when several db-init tasks for dev/staging/prod all hit it at
+# once on first apply). Wait for it instead of failing immediately.
+echo "Waiting for ${PGHOST}:${PGPORT} to accept connections..."
+i=0
+until pg_isready -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -q; do
+  i=$((i + 1))
+  if [ "$i" -ge 30 ]; then
+    echo "Timed out waiting for Postgres to become ready" >&2
+    exit 1
+  fi
+  sleep 5
+done
+echo "Postgres is ready."
+
 echo "Bootstrapping database '${NEW_DB_NAME}' / role '${NEW_DB_USER}'..."
 
 DB_EXISTS=$(psql -tAc "SELECT 1 FROM pg_database WHERE datname = '${NEW_DB_NAME}'")
