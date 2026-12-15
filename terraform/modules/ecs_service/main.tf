@@ -127,6 +127,18 @@ resource "aws_lb_target_group" "frontend" {
   }
 
   tags = var.tags
+
+  # Without this, Terraform's default destroy-then-create replace order
+  # tries to delete this target group while aws_lb_listener.frontend's
+  # default_action still points at it, failing with
+  # "ResourceInUse: Target group ... is currently in use by a listener
+  # or a rule". create_before_destroy makes Terraform create the
+  # replacement, repoint the listener at it, and only then destroy the
+  # old one — the same fix prevents any accidental destroy of a target
+  # group that's still actually live/attached.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_lb_target_group" "backend" {
@@ -145,6 +157,10 @@ resource "aws_lb_target_group" "backend" {
   }
 
   tags = var.tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_lb_listener" "frontend" {
