@@ -13,8 +13,11 @@ inputs:
   project:
     description: "Project name prefix used in cluster/service/family names"
     required: true
-  image-tag:
-    description: "Image tag pushed to ECR (e.g. the commit SHA)"
+  backend-image-tag:
+    description: "Backend image tag pushed to ECR (e.g. the commit SHA)"
+    required: true
+  frontend-image-tag:
+    description: "Frontend image tag pushed to ECR (environment-specific, since NEXT_PUBLIC_* vars are baked in at build time)"
     required: true
 
 runs:
@@ -28,7 +31,7 @@ runs:
         FAMILY="${{ inputs.project }}-${{ inputs.environment }}-backend"
         SERVICE="${FAMILY}"
         REGISTRY="$(aws ecr describe-repositories --repository-names "${{ inputs.project }}-backend" --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)"
-        IMAGE="${REGISTRY}/${{ inputs.project }}-backend:${{ inputs.image-tag }}"
+        IMAGE="${REGISTRY}/${{ inputs.project }}-backend:${{ inputs.backend-image-tag }}"
 
         CURRENT_TASK_DEF=$(aws ecs describe-task-definition --task-definition "$FAMILY" --query 'taskDefinition')
         NEW_TASK_DEF=$(echo "$CURRENT_TASK_DEF" | jq --arg IMAGE "$IMAGE" \
@@ -55,7 +58,7 @@ runs:
         FAMILY="${{ inputs.project }}-${{ inputs.environment }}-frontend"
         SERVICE="${FAMILY}"
         REGISTRY="$(aws ecr describe-repositories --repository-names "${{ inputs.project }}-frontend" --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)"
-        IMAGE="${REGISTRY}/${{ inputs.project }}-frontend:${{ inputs.image-tag }}"
+        IMAGE="${REGISTRY}/${{ inputs.project }}-frontend:${{ inputs.frontend-image-tag }}"
 
         CURRENT_TASK_DEF=$(aws ecs describe-task-definition --task-definition "$FAMILY" --query 'taskDefinition')
         NEW_TASK_DEF=$(echo "$CURRENT_TASK_DEF" | jq --arg IMAGE "$IMAGE" \

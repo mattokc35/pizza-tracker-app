@@ -146,3 +146,51 @@ From this point forward, everything (`terraform/global`,
 `terraform/environments/*`, and every CI deploy) runs via
 `.github/workflows/*.yml` using `AWS_DEPLOY_ROLE_ARN` + OIDC — no further
 manual AWS CLI steps or stored credentials are required.
+
+## 5. Apply each environment layer
+
+`terraform/environments` is one reusable config applied three times —
+once per environment, each with its own `.tfvars` and backend state key
+(`env/dev`, `env/staging`, `env/prod`) — so it only creates that one
+environment's ECS services + CloudFront distributions per run:
+
+```bash
+cd terraform/environments
+cp backend.hcl.example backend-dev.hcl   # same state_bucket_name as step 3; edit key to env/dev/terraform.tfstate
+terraform init -backend-config=backend-dev.hcl
+terraform apply -var-file=envs/dev.tfvars
+terraform output backend_url   # note this for step 6 below
+```
+
+Repeat for staging/prod: copy `backend.hcl.example` to
+`backend-staging.hcl`/`backend-prod.hcl` (set `key` to
+`env/staging/terraform.tfstate`/`env/prod/terraform.tfstate`), re-run
+`terraform init -backend-config=...` to switch state files, then
+`terraform apply -var-file=envs/staging.tfvars` /
+`envs/prod.tfvars`.
+
+## 6. Set GitHub repository variables
+
+Add these under **Settings → Secrets and variables → Actions →
+Variables** (or via `gh variable set NAME --body "value"`). None of
+these are secrets — they're plain config read by the workflows at
+`${{ vars.NAME }}`.
+
+| Variable | Where to get it |
+|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | `aws iam get-role --role-name pizza-tracker-github-deploy --query Role.Arn` (step 2) |
+| `TF_STATE_BUCKET` | `terraform output -raw state_bucket_name` in `terraform/bootstrap` (step 3) |
+| `TF_LOCK_TABLE` | `terraform output -raw lock_table_name` in `terraform/bootstrap` (step 3), or just the `lock_table_name` variable default if unchanged |
+| `NEXT_PUBLIC_API_BASE_URL_DEV` | `terraform output backend_url` in `terraform/environments` after the **dev** apply (step 5) |
+| `NEXT_PUBLIC_API_BASE_URL_STAGING` | `terraform output backend_url` in `terraform/environments` after the **staging** apply (step 5) |
+| `NEXT_PUBLIC_API_BASE_URL_PROD` | `terraform output backend_url` in `terraform/environments` after the **prod** apply (step 5) |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | A browser-exposed key from the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), restricted to the Maps JavaScript API. This is unrelated to AWS — see `frontend/.env.example` for restriction guidance. One key is shared across all three environments (restrict it by HTTP referrer to all three CloudFront frontend domains once known). |
+| `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` | A free Map ID from Cloud Console → Google Maps Platform → Map Management, required for Advanced Markers (pizzeria pin/cluster styling). Also shared across all three environments. |
+
+`NEXT_PUBLIC_API_BASE_URL` is split per environment (`_DEV`/`_STAGING`/`_PROD`)
+rather than a single shared variable because Next.js inlines
+`NEXT_PUBLIC_*` variables into the client bundle at **build time**, and
+each environment has its own CloudFront backend URL — `deploy.yml`
+builds a separate frontend image per environment specifically so each
+one gets the right value baked in (see the comment at the top of that
+workflow).

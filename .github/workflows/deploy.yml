@@ -12,6 +12,15 @@ name: Deploy
 # definition and updates the service to use it, but no new tasks actually
 # start until the service is scaled back up — that's intentional, it keeps
 # dev/staging always on the latest image without paying for idle compute.
+#
+# Frontend image is built per-environment, not shared: Next.js inlines
+# NEXT_PUBLIC_* vars into the client bundle at *build* time, and each
+# environment has its own CloudFront backend URL (terraform/environments'
+# `backend_url` output), so a single shared frontend image can only ever
+# be correct for one environment. The backend image has no such baked-in
+# per-env config (it gets its DB/Redis/etc. config from the ECS task
+# definition's environment block at runtime), so it's still built once
+# and shared across all three.
 
 on:
   push:
@@ -37,8 +46,8 @@ env:
   PROJECT: "pizza-tracker"
 
 jobs:
-  build-and-push:
-    name: build & push images
+  build-and-push-backend:
+    name: build & push backend image
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment != ''
     outputs:
@@ -74,7 +83,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build & push frontend image
+  deploy-dev:
+    name: deploy (dev)
+    runs-on: ubuntu-latest
+    needs: build-and-push-backend
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'dev'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push frontend image (dev)
         uses: docker/build-push-action@v6
         with:
           context: frontend
@@ -82,69 +109,104 @@ jobs:
           push: true
           build-args: |
             GIT_SHA=${{ github.sha }}
-            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_DEV }}
             NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
           tags: |
-            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ steps.meta.outputs.tag }}
-            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:latest
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-dev
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  deploy-dev:
-    name: deploy (dev)
-    runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'dev'
-    steps:
-      - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy backend + frontend services
         uses: ./.github/actions/ecs-deploy
         with:
           environment: dev
           project: ${{ env.PROJECT }}
-          image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-dev
 
   deploy-staging:
     name: deploy (staging)
     runs-on: ubuntu-latest
-    needs: build-and-push
+    needs: build-and-push-backend
     if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'staging'
     environment: staging-infra
     steps:
+      - uses: actions/checkout@v4
+
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push frontend image (staging)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_STAGING }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-staging
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Deploy backend + frontend services
         uses: ./.github/actions/ecs-deploy
         with:
           environment: staging
           project: ${{ env.PROJECT }}
-          image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-staging
 
   deploy-prod:
     name: deploy (prod)
     runs-on: ubuntu-latest
-    needs: build-and-push
+    needs: build-and-push-backend
     if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'prod'
     environment: production-infra
     steps:
+      - uses: actions/checkout@v4
+
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push frontend image (prod)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_PROD }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Deploy backend + frontend services
         uses: ./.github/actions/ecs-deploy
         with:
           environment: prod
           project: ${{ env.PROJECT }}
-          image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-prod
