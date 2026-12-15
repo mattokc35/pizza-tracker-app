@@ -110,16 +110,28 @@ terraform init
 terraform apply   # creates the state bucket + lock table
 ```
 
-Note the `state_bucket_name`/`lock_table_name` outputs — they're the
-defaults already wired into `terraform/global/variables.tf` and
-`terraform/environments/variables.tf`, so no further config is needed
-unless you changed the bucket name.
+The state bucket's name is `<state_bucket_name var>-<your AWS account ID>`
+(default: `pizza-tracker-terraform-state-<account-id>`) — the account ID
+suffix is required because S3 bucket names must be globally unique across
+*all* AWS accounts, not just yours, and the unsuffixed name is almost
+certainly already taken by someone else. Get the exact value with:
+
+```bash
+terraform output -raw state_bucket_name
+```
+
+Note the `lock_table_name` output too — its value matches the
+`lock_table_name` variable default already wired into
+`terraform/global/variables.tf` and `terraform/environments/variables.tf`,
+so it needs no further config unless you changed it. The `state_bucket_name`
+output, however, is account-specific (see above) and must be copied into
+each `backend*.hcl` file below.
 
 ## 4. Apply the global layer once, to adopt the real OIDC role into Terraform
 
 ```bash
 cd terraform/global
-cp backend.hcl.example backend.hcl   # edit if you changed the bucket/table name
+cp backend.hcl.example backend.hcl   # fill in your actual state_bucket_name from step 3
 terraform init -backend-config=backend.hcl
 terraform import module.oidc_iam.aws_iam_role.deploy pizza-tracker-github-deploy
 terraform apply

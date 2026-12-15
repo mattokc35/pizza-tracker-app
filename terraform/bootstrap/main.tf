@@ -25,8 +25,15 @@ provider "aws" {
   region = var.aws_region
 }
 
+# S3 bucket names are globally unique across *all* AWS accounts, not just
+# this one — a generic name like "pizza-tracker-terraform-state" is very
+# likely already taken by an unrelated AWS customer. Suffixing with the
+# account ID guarantees uniqueness without the user having to pick their
+# own name.
+data "aws_caller_identity" "current" {}
+
 resource "aws_s3_bucket" "tf_state" {
-  bucket = var.state_bucket_name
+  bucket = "${var.state_bucket_name}-${data.aws_caller_identity.current.account_id}"
 
   # Protect against accidental `terraform destroy` of the state bucket
   # itself — this is as close to a "break glass" resource as it gets.

@@ -1,7 +1,11 @@
 # Copy to backend.hcl (gitignored) and fill in the bucket/table created
 # by terraform/bootstrap, then:
 #   terraform init -backend-config=backend.hcl
-bucket         = "pizza-tracker-terraform-state"
+#
+# The actual bucket name includes your AWS account ID (to guarantee
+# global uniqueness) — get the exact value with:
+#   cd terraform/bootstrap && terraform output -raw state_bucket_name
+bucket         = "pizza-tracker-terraform-state-123456789012"
 key            = "global/terraform.tfstate"
 region         = "us-east-1"
 dynamodb_table = "pizza-tracker-terraform-locks"
