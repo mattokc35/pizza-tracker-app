@@ -51,7 +51,10 @@ jobs:
         id: plan
         working-directory: terraform/global
         run: |
-          terraform plan -no-color -input=false -out=tfplan 2>&1 | tee /tmp/plan-global.txt
+          set -o pipefail
+          terraform plan -no-color -input=false \
+            -var="state_bucket_name=${{ vars.TF_STATE_BUCKET }}" \
+            -out=tfplan 2>&1 | tee /tmp/plan-global.txt
           {
             echo 'plan<<TFPLAN_EOF'
             cat /tmp/plan-global.txt
@@ -117,8 +120,11 @@ jobs:
         id: plan
         working-directory: terraform/environments
         run: |
+          set -o pipefail
           terraform plan -no-color -input=false \
             -var-file="envs/${{ matrix.environment }}.tfvars" \
+            -var="state_bucket_name=${{ vars.TF_STATE_BUCKET }}" \
+            -var="state_bucket_region=${{ env.AWS_REGION }}" \
             -out=tfplan 2>&1 | tee /tmp/plan-env.txt
           {
             echo 'plan<<TFPLAN_EOF'
