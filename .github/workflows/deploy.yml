@@ -118,9 +118,13 @@ jobs:
           push: true
           build-args: |
             GIT_SHA=${{ github.sha }}
+          # No floating `:latest` tag: the ECR repos are
+          # image_tag_mutability = "IMMUTABLE", so re-pushing `:latest`
+          # on every subsequent deploy would fail with "tag already
+          # exists and cannot be overwritten". Nothing else references
+          # `:latest` — ECS task defs use this per-build SHA tag.
           tags: |
             ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-backend:${{ steps.meta.outputs.tag }}
-            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-backend:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
