@@ -74,6 +74,12 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       # Brings up the full stack (db, redis, backend, frontend; the
       # worker/beat Celery services aren't needed by these flows) with
       # every third-party provider in stub mode (geocoding, storage, AI
