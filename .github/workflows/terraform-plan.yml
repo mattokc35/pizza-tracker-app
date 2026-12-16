@@ -31,21 +31,6 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
-      # TEMPORARY DEBUG STEP: prints only the iss/aud/sub claims (never the
-      # raw token) of the ID token GitHub would hand to AWS, so we can
-      # compare the real `sub` value against the IAM trust policy's
-      # StringLike condition while diagnosing a persistent
-      # AssumeRoleWithWebIdentity denial. Remove once resolved.
-      - name: Debug OIDC token claims
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken('sts.amazonaws.com');
-            const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-            core.info(`iss=${payload.iss}`);
-            core.info(`aud=${payload.aud}`);
-            core.info(`sub=${payload.sub}`);
-
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:

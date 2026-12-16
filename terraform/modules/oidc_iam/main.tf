@@ -40,7 +40,17 @@ resource "aws_iam_role" "deploy" {
         }
         StringLike = {
           # Repo-scoped: any branch/PR/environment within this repo only.
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:*"
+          #
+          # GitHub embeds immutable numeric owner/repo IDs in the `sub`
+          # claim (e.g. "repo:owner@12345/repo@67890:ref:...") instead of
+          # the plain "repo:owner/repo:..." form whenever the owner or
+          # repo has ever been renamed, to prevent subject-reuse attacks
+          # after a rename. Match both forms so a future rename of either
+          # side doesn't silently break OIDC auth again.
+          "token.actions.githubusercontent.com:sub" = [
+            "repo:${var.github_repo}:*",
+            "repo:${split("/", var.github_repo)[0]}@*/${split("/", var.github_repo)[1]}@*:*",
+          ]
         }
       }
     }]
