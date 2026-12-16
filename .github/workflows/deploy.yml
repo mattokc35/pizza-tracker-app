@@ -2,9 +2,21 @@ name: Deploy
 
 # Builds and pushes backend/frontend images to ECR, then updates the ECS
 # service's task definition to the new image and waits for the rollout —
-# per environment. `dev` deploys automatically on every push to master.
-# `staging`/`prod` are gated behind GitHub Environments requiring manual
-# approval (configure protection rules in Settings -> Environments).
+# per environment.
+#
+# Trigger model:
+#   - dev     deploys on every PR (open/sync/reopen) AND on every push to
+#             master, so you get a live preview per PR as well as always
+#             tracking the latest merged code.
+#   - staging deploys on push to master only (i.e. on merge), gated behind
+#             the `staging-infra` GitHub Environment's required reviewers.
+#   - prod    NEVER deploys automatically. It only runs via a manual
+#             `workflow_dispatch` ("Run workflow" in the Actions tab, with
+#             environment set to `prod` or `all`), and is additionally
+#             gated behind the `production-infra` GitHub Environment's
+#             required reviewers — so a prod deploy needs both an explicit
+#             manual trigger and an approval.
+# Configure the environment protection rules in Settings -> Environments.
 # Auth is GitHub OIDC only — no AWS access keys are stored anywhere.
 #
 # Scale-to-zero note: if an environment's ECS service desired_count is 0
@@ -23,6 +35,13 @@ name: Deploy
 # and shared across all three.
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [master, main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
   push:
     branches: [master, main]
     paths:
@@ -32,7 +51,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Environment to deploy (defaults to all)"
+        description: "Environment to deploy (dev/staging auto-deploy on PR/push; prod is manual-only regardless of this input's default)"
         type: choice
         options: [all, dev, staging, prod]
         default: all
@@ -87,7 +106,12 @@ jobs:
     name: deploy (dev)
     runs-on: ubuntu-latest
     needs: build-and-push-backend
-    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'dev'
+    # dev deploys on every PR (open/sync/reopen), every push to master,
+    # or an explicit manual dispatch targeting dev/all.
+    if: >
+      github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.environment == 'all' || inputs.environment == 'dev'))
     steps:
       - uses: actions/checkout@v4
 
@@ -129,7 +153,11 @@ jobs:
     name: deploy (staging)
     runs-on: ubuntu-latest
     needs: build-and-push-backend
-    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'staging'
+    # staging deploys on merge to master only (not on PR open/sync) or an
+    # explicit manual dispatch targeting staging/all.
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.environment == 'all' || inputs.environment == 'staging'))
     environment: staging-infra
     steps:
       - uses: actions/checkout@v4
@@ -172,7 +200,15 @@ jobs:
     name: deploy (prod)
     runs-on: ubuntu-latest
     needs: build-and-push-backend
-    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment == 'prod'
+    # prod NEVER deploys automatically on push/PR — manual dispatch only,
+    # restricted to master/main (workflow_dispatch lets you pick any
+    # branch/ref to run against, so this blocks dispatching prod from a
+    # PR branch), on top of the production-infra environment's
+    # required-reviewer gate.
+    if: >
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.environment == 'all' || inputs.environment == 'prod') &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
     environment: production-infra
     steps:
       - uses: actions/checkout@v4
