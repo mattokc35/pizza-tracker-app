@@ -75,6 +75,11 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' }}
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

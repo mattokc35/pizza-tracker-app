@@ -109,6 +109,11 @@ resource "aws_iam_role_policy" "deploy" {
           "iam:TagRole",
           "iam:ListRolePolicies",
           "iam:ListAttachedRolePolicies",
+          # Needed to look up the OIDC provider this same role trusts
+          # (data "aws_iam_openid_connect_provider" "github" above) on
+          # every plan/apply, not just at bootstrap time.
+          "iam:ListOpenIDConnectProviders",
+          "iam:GetOpenIDConnectProvider",
         ]
         # Scoped to this AWS account; Terraform/CI never touches other
         # accounts. Tightening this further (e.g. to project-prefixed ARNs
@@ -128,6 +133,29 @@ resource "aws_iam_role_policy" "deploy" {
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
+        ]
+        Resource = "*"
+      },
+      {
+        # Separate from ECRPushPull: this is for Terraform itself to
+        # manage the aws_ecr_repository/aws_ecr_lifecycle_policy
+        # resources (create/read/update/delete the repos + their
+        # lifecycle policies on every plan/apply), not for docker
+        # push/pull.
+        Sid    = "ECRRepositoryManagement"
+        Effect = "Allow"
+        Action = [
+          "ecr:DescribeRepositories",
+          "ecr:CreateRepository",
+          "ecr:DeleteRepository",
+          "ecr:TagResource",
+          "ecr:UntagResource",
+          "ecr:ListTagsForResource",
+          "ecr:PutImageTagMutability",
+          "ecr:PutImageScanningConfiguration",
+          "ecr:GetLifecyclePolicy",
+          "ecr:PutLifecyclePolicy",
+          "ecr:DeleteLifecyclePolicy",
         ]
         Resource = "*"
       },
