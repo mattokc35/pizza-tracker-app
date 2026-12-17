@@ -133,6 +133,12 @@ resource "aws_iam_role_policy" "deploy" {
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
+          # Lets deploy jobs check whether a given SHA-tagged image was
+          # already pushed (e.g. on a re-run after a later step failed)
+          # before attempting to push again, since the repos are
+          # image_tag_mutability = "IMMUTABLE" and a duplicate push
+          # always errors.
+          "ecr:DescribeImages",
         ]
         Resource = "*"
       },

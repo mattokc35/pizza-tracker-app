@@ -110,12 +110,27 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Check if backend image tag already exists
+        id: backend-image-check
+        # Repos are image_tag_mutability = "IMMUTABLE", so re-pushing the
+        # same SHA tag (e.g. re-running this job after a later step
+        # failed) always errors. If this build already landed in ECR,
+        # skip pushing again — ECS will still find the tag it needs.
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-backend" \
+            --image-ids imageTag=${{ steps.meta.outputs.tag }} >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push backend image
         uses: docker/build-push-action@v6
         with:
           context: backend
           file: backend/Dockerfile.prod
-          push: true
+          push: ${{ steps.backend-image-check.outputs.exists != 'true' }}
           build-args: |
             GIT_SHA=${{ github.sha }}
           # No floating `:latest` tag: the ECR repos are
@@ -173,12 +188,26 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        # See the matching check in build-and-push-backend: the repo is
+        # image_tag_mutability = "IMMUTABLE", so skip re-pushing a tag
+        # that already landed (e.g. re-running after a later step failed).
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-dev >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push frontend image (dev)
         uses: docker/build-push-action@v6
         with:
           context: frontend
           file: frontend/Dockerfile.prod
-          push: true
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
           build-args: |
             GIT_SHA=${{ github.sha }}
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_DEV }}
@@ -242,12 +271,23 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-staging >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push frontend image (staging)
         uses: docker/build-push-action@v6
         with:
           context: frontend
           file: frontend/Dockerfile.prod
-          push: true
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
           build-args: |
             GIT_SHA=${{ github.sha }}
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_STAGING }}
@@ -315,12 +355,23 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-prod >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push frontend image (prod)
         uses: docker/build-push-action@v6
         with:
           context: frontend
           file: frontend/Dockerfile.prod
-          push: true
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
           build-args: |
             GIT_SHA=${{ github.sha }}
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_PROD }}
