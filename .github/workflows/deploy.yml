@@ -25,6 +25,14 @@ name: Deploy
 # start until the service is scaled back up — that's intentional, it keeps
 # dev/staging always on the latest image without paying for idle compute.
 #
+# PR preview auto-scaling: dev is scaled from 0 -> 1 automatically as part
+# of deploy-dev whenever it runs for a pull_request event (opened/synced/
+# reopened), so a PR gets a live dev preview without a manual scale-up.
+# When the PR is closed (merged or not), the separate scale-down-dev-pr
+# job scales dev back to 0 so it doesn't keep costing money indefinitely.
+# A plain push to master (merge) does NOT trigger this scale-up/down pair
+# — dev just deploys the new image and stays at whatever count it was.
+#
 # Frontend image is built per-environment, not shared: Next.js inlines
 # NEXT_PUBLIC_* vars into the client bundle at *build* time, and each
 # environment has its own CloudFront backend URL (terraform/environments'
@@ -47,7 +55,7 @@ name: Deploy
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, closed]
     branches: [master, main]
     paths:
       - "backend/**"
@@ -79,7 +87,11 @@ jobs:
   build-and-push-backend:
     name: build & push backend image
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment != ''
+    # A 'closed' pull_request event only runs scale-down-dev-pr below, not
+    # a build/deploy — closing a PR shouldn't push new images.
+    if: >
+      github.event.action != 'closed' &&
+      (github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment != '')
     outputs:
       image-tag: ${{ steps.meta.outputs.tag }}
     steps:
@@ -236,6 +248,26 @@ jobs:
           project: ${{ env.PROJECT }}
           backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
           frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-dev
+
+      - name: Scale up dev for PR preview
+        # Only for actual PR events (not push-to-master or manual
+        # dispatch) — gives every PR a live dev preview without a manual
+        # scale-up. Scaled back down by scale-down-dev-pr when the PR
+        # closes. No-op (still succeeds) if already scaled up.
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLUSTER="${{ env.PROJECT }}-cluster"
+          for APP in backend frontend; do
+            aws ecs update-service \
+              --cluster "$CLUSTER" \
+              --service "${{ env.PROJECT }}-dev-${APP}" \
+              --desired-count 1 >/dev/null
+          done
+          aws ecs wait services-stable \
+            --cluster "$CLUSTER" \
+            --services "${{ env.PROJECT }}-dev-backend" "${{ env.PROJECT }}-dev-frontend"
 
   deploy-staging:
     name: deploy (staging)
@@ -400,3 +432,30 @@ jobs:
           project: ${{ env.PROJECT }}
           backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
           frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-prod
+
+  scale-down-dev-pr:
+    name: scale down dev (PR closed)
+    runs-on: ubuntu-latest
+    # Independent of build-and-push-backend/deploy-dev — only runs when a
+    # PR is closed (merged or not), to undo the scale-up those jobs did
+    # for the PR preview. Keeps dev from running (and costing money)
+    # indefinitely after a PR is done with.
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Scale dev back to 0
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLUSTER="${{ env.PROJECT }}-cluster"
+          for APP in backend frontend; do
+            aws ecs update-service \
+              --cluster "$CLUSTER" \
+              --service "${{ env.PROJECT }}-dev-${APP}" \
+              --desired-count 0 >/dev/null
+          done
