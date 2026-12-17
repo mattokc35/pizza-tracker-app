@@ -52,6 +52,17 @@ name: Deploy
 # environment's value to the others. A stale/shared value here silently
 # builds a frontend that calls the wrong (possibly scaled-to-zero)
 # backend and 503s.
+#
+# IMPORTANT: NEXT_PUBLIC_AUTH_STUB_MODE must also be passed as a build-arg
+# below (currently a literal "true", matching every environment's
+# `auth_stub_mode = true` in terraform/environments/envs/*.tfvars). It's
+# a NEXT_PUBLIC_* var, so the ECS task definition's runtime env var of the
+# same name (set from the same Terraform var) is NOT enough on its own —
+# without the matching build-arg here, the client bundle sees it as
+# unset, falls through to the real Auth0 SDK login flow, and 500s against
+# the placeholder AUTH0_DOMAIN/CLIENT_ID. If an environment's Terraform
+# `auth_stub_mode` is ever flipped to false (real Auth0 configured for
+# that environment), update that environment's build-arg here too.
 
 on:
   pull_request:
@@ -236,6 +247,7 @@ jobs:
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_DEV }}
             NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
             NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+            NEXT_PUBLIC_AUTH_STUB_MODE=true
           tags: |
             ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-dev
           cache-from: type=gha
@@ -336,6 +348,7 @@ jobs:
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_STAGING }}
             NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
             NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+            NEXT_PUBLIC_AUTH_STUB_MODE=true
           tags: |
             ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-staging
           cache-from: type=gha
@@ -420,6 +433,7 @@ jobs:
             NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_PROD }}
             NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
             NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+            NEXT_PUBLIC_AUTH_STUB_MODE=true
           tags: |
             ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-prod
           cache-from: type=gha

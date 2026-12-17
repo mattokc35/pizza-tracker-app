@@ -21,10 +21,18 @@ COPY . .
 ARG NEXT_PUBLIC_API_BASE_URL
 ARG NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
 ARG NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID
+# Must match this environment's Terraform `auth_stub_mode` (see
+# terraform/environments/envs/*.tfvars) — NEXT_PUBLIC_* vars are inlined
+# at build time, so setting AUTH_STUB_MODE only in the ECS task env
+# (runtime) does NOT make the frontend use the stub auth path; it still
+# needs this build arg too, or it falls through to the real Auth0 SDK
+# login flow and 500s against the placeholder AUTH0_DOMAIN/CLIENT_ID.
+ARG NEXT_PUBLIC_AUTH_STUB_MODE=true
 ARG GIT_SHA=unknown
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL} \
     NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY} \
     NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID} \
+    NEXT_PUBLIC_AUTH_STUB_MODE=${NEXT_PUBLIC_AUTH_STUB_MODE} \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build
