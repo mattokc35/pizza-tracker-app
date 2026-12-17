@@ -1,0 +1,75 @@
+name: "ECS deploy (backend + frontend)"
+description: >
+  Registers a new ECS task definition revision with an updated container
+  image for both the backend and frontend services of one environment, then
+  updates the service to use it and waits for the rollout to stabilize.
+  Doesn't touch desired_count, so a scaled-to-zero dev/staging service picks
+  up the new image on its next scale-up without this action starting tasks.
+
+inputs:
+  environment:
+    description: "dev | staging | prod"
+    required: true
+  project:
+    description: "Project name prefix used in cluster/service/family names"
+    required: true
+  backend-image-tag:
+    description: "Backend image tag pushed to ECR (e.g. the commit SHA)"
+    required: true
+  frontend-image-tag:
+    description: "Frontend image tag pushed to ECR (environment-specific, since NEXT_PUBLIC_* vars are baked in at build time)"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Deploy backend
+      shell: bash
+      run: |
+        set -euo pipefail
+        CLUSTER="${{ inputs.project }}-cluster"
+        FAMILY="${{ inputs.project }}-${{ inputs.environment }}-backend"
+        SERVICE="${FAMILY}"
+        REGISTRY="$(aws ecr describe-repositories --repository-names "${{ inputs.project }}-backend" --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)"
+        IMAGE="${REGISTRY}/${{ inputs.project }}-backend:${{ inputs.backend-image-tag }}"
+
+        CURRENT_TASK_DEF=$(aws ecs describe-task-definition --task-definition "$FAMILY" --query 'taskDefinition')
+        NEW_TASK_DEF=$(echo "$CURRENT_TASK_DEF" | jq --arg IMAGE "$IMAGE" \
+          '.containerDefinitions |= map(if .name == "backend" then .image = $IMAGE else . end) |
+           {family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions, volumes, placementConstraints, requiresCompatibilities, cpu, memory} |
+           with_entries(select(.value != null))')
+        NEW_REVISION_ARN=$(aws ecs register-task-definition --cli-input-json "$NEW_TASK_DEF" --query 'taskDefinition.taskDefinitionArn' --output text)
+
+        aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_REVISION_ARN" >/dev/null
+
+        # Scaled-to-zero services (dev/staging) have no running tasks to
+        # stabilize against — skip the wait in that case so the job doesn't
+        # hang; the new revision still becomes the service's default.
+        DESIRED=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].desiredCount' --output text)
+        if [ "$DESIRED" != "0" ]; then
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+        fi
+
+    - name: Deploy frontend
+      shell: bash
+      run: |
+        set -euo pipefail
+        CLUSTER="${{ inputs.project }}-cluster"
+        FAMILY="${{ inputs.project }}-${{ inputs.environment }}-frontend"
+        SERVICE="${FAMILY}"
+        REGISTRY="$(aws ecr describe-repositories --repository-names "${{ inputs.project }}-frontend" --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)"
+        IMAGE="${REGISTRY}/${{ inputs.project }}-frontend:${{ inputs.frontend-image-tag }}"
+
+        CURRENT_TASK_DEF=$(aws ecs describe-task-definition --task-definition "$FAMILY" --query 'taskDefinition')
+        NEW_TASK_DEF=$(echo "$CURRENT_TASK_DEF" | jq --arg IMAGE "$IMAGE" \
+          '.containerDefinitions |= map(if .name == "frontend" then .image = $IMAGE else . end) |
+           {family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions, volumes, placementConstraints, requiresCompatibilities, cpu, memory} |
+           with_entries(select(.value != null))')
+        NEW_REVISION_ARN=$(aws ecs register-task-definition --cli-input-json "$NEW_TASK_DEF" --query 'taskDefinition.taskDefinitionArn' --output text)
+
+        aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_REVISION_ARN" >/dev/null
+
+        DESIRED=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].desiredCount' --output text)
+        if [ "$DESIRED" != "0" ]; then
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+        fi

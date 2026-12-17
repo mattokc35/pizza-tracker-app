@@ -1,0 +1,391 @@
+name: Deploy
+
+# Builds and pushes backend/frontend images to ECR, then updates the ECS
+# service's task definition to the new image and waits for the rollout —
+# per environment.
+#
+# Trigger model:
+#   - dev     deploys on every PR (open/sync/reopen) AND on every push to
+#             master, so you get a live preview per PR as well as always
+#             tracking the latest merged code.
+#   - staging deploys on push to master only (i.e. on merge), gated behind
+#             the `staging-infra` GitHub Environment's required reviewers.
+#   - prod    NEVER deploys automatically. It only runs via a manual
+#             `workflow_dispatch` ("Run workflow" in the Actions tab, with
+#             environment set to `prod` or `all`), and is additionally
+#             gated behind the `production-infra` GitHub Environment's
+#             required reviewers — so a prod deploy needs both an explicit
+#             manual trigger and an approval.
+# Configure the environment protection rules in Settings -> Environments.
+# Auth is GitHub OIDC only — no AWS access keys are stored anywhere.
+#
+# Scale-to-zero note: if an environment's ECS service desired_count is 0
+# (see scale-environment.yml), this workflow still registers the new task
+# definition and updates the service to use it, but no new tasks actually
+# start until the service is scaled back up — that's intentional, it keeps
+# dev/staging always on the latest image without paying for idle compute.
+#
+# Frontend image is built per-environment, not shared: Next.js inlines
+# NEXT_PUBLIC_* vars into the client bundle at *build* time, and each
+# environment has its own CloudFront backend URL (terraform/environments'
+# `backend_url` output), so a single shared frontend image can only ever
+# be correct for one environment. The backend image has no such baked-in
+# per-env config (it gets its DB/Redis/etc. config from the ECS task
+# definition's environment block at runtime), so it's still built once
+# and shared across all three.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [master, main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
+  push:
+    branches: [master, main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to deploy (dev/staging auto-deploy on PR/push; prod is manual-only regardless of this input's default)"
+        type: choice
+        options: [all, dev, staging, prod]
+        default: all
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: "us-east-1"
+  PROJECT: "pizza-tracker"
+
+jobs:
+  build-and-push-backend:
+    name: build & push backend image
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_dispatch' || inputs.environment == 'all' || inputs.environment != ''
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: meta
+        run: echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Check Docker Hub credentials
+        id: dockerhub-check
+        # `secrets` isn't allowed directly in step `if:` conditions, so
+        # resolve it into a step output here, which `if:` can reference.
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: steps.dockerhub-check.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if backend image tag already exists
+        id: backend-image-check
+        # Repos are image_tag_mutability = "IMMUTABLE", so re-pushing the
+        # same SHA tag (e.g. re-running this job after a later step
+        # failed) always errors. If this build already landed in ECR,
+        # skip pushing again — ECS will still find the tag it needs.
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-backend" \
+            --image-ids imageTag=${{ steps.meta.outputs.tag }} >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile.prod
+          push: ${{ steps.backend-image-check.outputs.exists != 'true' }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          # No floating `:latest` tag: the ECR repos are
+          # image_tag_mutability = "IMMUTABLE", so re-pushing `:latest`
+          # on every subsequent deploy would fail with "tag already
+          # exists and cannot be overwritten". Nothing else references
+          # `:latest` — ECS task defs use this per-build SHA tag.
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-backend:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-dev:
+    name: deploy (dev)
+    runs-on: ubuntu-latest
+    needs: build-and-push-backend
+    # dev deploys on every PR (open/sync/reopen), every push to master,
+    # or an explicit manual dispatch targeting dev/all.
+    if: >
+      github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.environment == 'all' || inputs.environment == 'dev'))
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker Hub credentials
+        id: dockerhub-check
+        # `secrets` isn't allowed directly in step `if:` conditions, so
+        # resolve it into a step output here, which `if:` can reference.
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: steps.dockerhub-check.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        # See the matching check in build-and-push-backend: the repo is
+        # image_tag_mutability = "IMMUTABLE", so skip re-pushing a tag
+        # that already landed (e.g. re-running after a later step failed).
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-dev >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & push frontend image (dev)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_DEV }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: dev
+          project: ${{ env.PROJECT }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-dev
+
+  deploy-staging:
+    name: deploy (staging)
+    runs-on: ubuntu-latest
+    needs: build-and-push-backend
+    # staging deploys on merge to master only (not on PR open/sync) or an
+    # explicit manual dispatch targeting staging/all.
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.environment == 'all' || inputs.environment == 'staging'))
+    environment: staging-infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker Hub credentials
+        id: dockerhub-check
+        # `secrets` isn't allowed directly in step `if:` conditions, so
+        # resolve it into a step output here, which `if:` can reference.
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: steps.dockerhub-check.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-staging >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & push frontend image (staging)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_STAGING }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-staging
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: staging
+          project: ${{ env.PROJECT }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-staging
+
+  deploy-prod:
+    name: deploy (prod)
+    runs-on: ubuntu-latest
+    needs: build-and-push-backend
+    # prod NEVER deploys automatically on push/PR — manual dispatch only,
+    # restricted to master/main (workflow_dispatch lets you pick any
+    # branch/ref to run against, so this blocks dispatching prod from a
+    # PR branch), on top of the production-infra environment's
+    # required-reviewer gate.
+    if: >
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.environment == 'all' || inputs.environment == 'prod') &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    environment: production-infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker Hub credentials
+        id: dockerhub-check
+        # `secrets` isn't allowed directly in step `if:` conditions, so
+        # resolve it into a step output here, which `if:` can reference.
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: steps.dockerhub-check.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if frontend image tag already exists
+        id: frontend-image-check
+        run: |
+          if aws ecr describe-images \
+            --repository-name "${{ env.PROJECT }}-frontend" \
+            --image-ids imageTag=${{ needs.build-and-push-backend.outputs.image-tag }}-prod >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & push frontend image (prod)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: ${{ steps.frontend-image-check.outputs.exists != 'true' }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL_PROD }}
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+            NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.PROJECT }}-frontend:${{ needs.build-and-push-backend.outputs.image-tag }}-prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy backend + frontend services
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: prod
+          project: ${{ env.PROJECT }}
+          backend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}
+          frontend-image-tag: ${{ needs.build-and-push-backend.outputs.image-tag }}-prod

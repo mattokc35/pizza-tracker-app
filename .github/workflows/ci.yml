@@ -74,6 +74,28 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      - name: Check Docker Hub credentials
+        id: dockerhub-check
+        # `secrets` isn't allowed directly in step `if:` conditions, so
+        # resolve it into a step output here, which `if:` can reference.
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        # Skips gracefully (rather than hard-failing with "Username and
+        # password required") until DOCKERHUB_USERNAME/DOCKERHUB_TOKEN
+        # secrets are configured; falls back to Docker Hub's anonymous
+        # pull rate limit in the meantime.
+        if: steps.dockerhub-check.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       # Brings up the full stack (db, redis, backend, frontend; the
       # worker/beat Celery services aren't needed by these flows) with
       # every third-party provider in stub mode (geocoding, storage, AI
