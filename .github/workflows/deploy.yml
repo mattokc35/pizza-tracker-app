@@ -33,6 +33,17 @@ name: Deploy
 # per-env config (it gets its DB/Redis/etc. config from the ECS task
 # definition's environment block at runtime), so it's still built once
 # and shared across all three.
+#
+# IMPORTANT: NEXT_PUBLIC_API_BASE_URL_DEV/STAGING/PROD (repo variables)
+# must each be set to that *specific* environment's own backend CloudFront
+# domain — never the same value across environments, and never the
+# frontend domain. After any `terraform apply` of terraform/environments
+# (or if these ever look wrong), get the authoritative values with
+# `terraform output backend_url` run against each environment's own
+# state (env/dev, env/staging, env/prod), not by assuming/copying one
+# environment's value to the others. A stale/shared value here silently
+# builds a frontend that calls the wrong (possibly scaled-to-zero)
+# backend and 503s.
 
 on:
   pull_request:
