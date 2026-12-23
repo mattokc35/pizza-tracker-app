@@ -230,6 +230,12 @@ resource "aws_ecs_task_definition" "backend" {
           { name = "GOOGLE_MAPS_API_KEY", valueFrom = "${var.app_secrets_arn}:google_maps_api_key::" },
           { name = "OPENAI_API_KEY", valueFrom = "${var.app_secrets_arn}:openai_api_key::" },
           { name = "SENTRY_DSN", valueFrom = "${var.app_secrets_arn}:sentry_dsn::" },
+          # Only consumed by the one-time scripts/import_places_backfill.py
+          # job (run via a one-off `aws ecs run-task` against this same
+          # task definition, see docs/PLACES_IMPORT.md) -- not read by the
+          # normal backend app process, but wiring it here means the
+          # import job reuses this task def/secret instead of a bespoke one.
+          { name = "GOOGLE_PLACES_API_KEY", valueFrom = "${var.app_secrets_arn}:google_places_api_key::" },
         ] : []
       )
       logConfiguration = {

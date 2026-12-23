@@ -23,6 +23,10 @@ from app.models import (
     DELETED_USER_PLACEHOLDER_EMAIL,
     DELETED_USER_PLACEHOLDER_ID,
     DELETED_USER_PLACEHOLDER_USERNAME,
+    PIZZA_IMPORTER_BOT_AUTH0_SUB,
+    PIZZA_IMPORTER_BOT_EMAIL,
+    PIZZA_IMPORTER_BOT_ID,
+    PIZZA_IMPORTER_BOT_USERNAME,
     REQUIRED_RATING_FIELDS,
     ConciergeConversation,
     ConciergeMessage,
@@ -35,6 +39,7 @@ from app.models import (
     Slice,
     User,
     UserAttributeWeight,
+    UserRole,
 )
 
 MILES_TO_METERS = 1609.344
@@ -360,6 +365,36 @@ def ensure_deleted_user_placeholder(db: Session) -> User:
     db.add(placeholder)
     db.flush()
     return placeholder
+
+
+# ---------------------------------------------------------------------------
+# Google Places backfill (Phase 9 — Media/Intelligence)
+# ---------------------------------------------------------------------------
+def ensure_importer_bot_user(db: Session) -> User:
+    """Get-or-create the single system "importer bot" row that
+    scripts/import_places_backfill.py attributes every imported
+    pizzeria/photo to. Normally seeded once by Alembic migration 0010;
+    this is a defensive fallback (e.g. a test DB created via
+    Base.metadata.create_all rather than migrations) so the import
+    never hard-fails because the row is missing -- mirrors
+    ensure_deleted_user_placeholder above."""
+    bot = db.get(User, PIZZA_IMPORTER_BOT_ID)
+    if bot is not None:
+        return bot
+
+    bot = User(
+        id=PIZZA_IMPORTER_BOT_ID,
+        auth0_sub=PIZZA_IMPORTER_BOT_AUTH0_SUB,
+        username=PIZZA_IMPORTER_BOT_USERNAME,
+        name="Pizza Importer Bot",
+        email=PIZZA_IMPORTER_BOT_EMAIL,
+        username_edited=True,
+        name_edited=True,
+        role=UserRole.admin,
+    )
+    db.add(bot)
+    db.flush()
+    return bot
 
 
 def _reassign_flags_avoiding_unique_conflict(

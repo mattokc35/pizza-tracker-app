@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Enum,
     ForeignKey,
     SmallInteger,
@@ -92,6 +93,20 @@ DELETED_USER_PLACEHOLDER_AUTH0_SUB = "__deleted_user_placeholder__"
 DELETED_USER_PLACEHOLDER_USERNAME = "deleted_user"
 DELETED_USER_PLACEHOLDER_EMAIL = "deleted-user@deleted.invalid"
 
+# Fixed, well-known UUID for the system "importer bot" user (Phase 9 —
+# Google Places backfill). Every pizzeria/photo created by the one-time
+# scripts/import_places_backfill.py job is attributed to this row
+# (created_by / uploaded_by) instead of a real human account. Seeded by
+# Alembic migration 0010, same uuid5-derivation + idempotent-insert pattern
+# as DELETED_USER_PLACEHOLDER_ID above. Role is the existing
+# UserRole.admin (no dedicated "bot" role) per the Phase 9 plan.
+PIZZA_IMPORTER_BOT_ID = uuid.uuid5(
+    uuid.NAMESPACE_URL, "https://pizza-tracker.internal/users/pizza-importer-bot"
+)
+PIZZA_IMPORTER_BOT_AUTH0_SUB = "__pizza_importer_bot__"
+PIZZA_IMPORTER_BOT_USERNAME = "pizza-importer-bot"
+PIZZA_IMPORTER_BOT_EMAIL = "pizza-importer-bot@pizza-tracker.internal"
+
 
 class User(Base):
     __tablename__ = "users"
@@ -143,6 +158,12 @@ class User(Base):
 class Pizzeria(Base):
     __tablename__ = "pizzerias"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "source", "external_id", name="uq_pizzerias_source_external_id"
+        ),
+    )
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
@@ -152,6 +173,16 @@ class Pizzeria(Base):
     # these in Phase 2 once map features are built.
     lat: Mapped[float] = mapped_column(nullable=True)
     lng: Mapped[float] = mapped_column(nullable=True)
+    # Provenance for pizzerias created by an automated import (Phase 9 —
+    # Google Places backfill) rather than a user submission. Both null for
+    # every user-submitted pizzeria (the only case before Phase 9).
+    # ``source`` identifies the import pipeline (e.g. "google_places");
+    # ``external_id`` is that source's own identifier (e.g. the Google
+    # Place ID) so a future/partial re-run of the same importer can detect
+    # an already-imported row instead of creating a duplicate (see
+    # scripts/import_places_backfill.py's upsert step).
+    source: Mapped[str | None] = mapped_column(String, nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
@@ -163,6 +194,27 @@ class Pizzeria(Base):
     slices: Mapped[list["Slice"]] = relationship(
         back_populates="pizzeria", cascade="all, delete-orphan"
     )
+    # Pizzeria-level photos (Phase 9 — Google Places backfill): distinct
+    # from Photo.rating, used only for the single representative photo an
+    # import fetches per pizzeria. See Photo's rating_id/pizzeria_id CHECK
+    # constraint below.
+    photos: Mapped[list["Photo"]] = relationship(
+        back_populates="pizzeria", cascade="all, delete-orphan"
+    )
+
+    @property
+    def photo_url(self) -> str | None:
+        """Public CDN URL of the first visible/ready pizzeria-level photo,
+        if any (see Photo.cdn_url). None for pizzerias with no such photo
+        -- i.e. every pizzeria except ones imported with a Place Photos
+        result (see scripts/import_places_backfill.py)."""
+        for photo in self.photos:
+            if (
+                photo.status == PhotoStatus.ready
+                and photo.moderation_status == PhotoModerationStatus.visible
+            ):
+                return photo.cdn_url
+        return None
 
 
 class Slice(Base):
@@ -417,19 +469,35 @@ class ModerationAction(Base):
 
 
 class Photo(Base):
-    """A photo attached to a rating (Phase 4 — Media). Uploaded directly to
-    object storage via a presigned URL (see app/routers/photos.py); the
-    Celery ``process_photo`` task then strips EXIF metadata, re-uploads the
+    """A photo attached to a rating (Phase 4 — Media), or (Phase 9 —
+    Google Places backfill) to a pizzeria directly -- exactly one of
+    ``rating_id``/``pizzeria_id`` is set (see
+    ck_photos_exactly_one_parent). Uploaded directly to object storage via
+    a presigned URL for a user-submitted rating photo (see
+    app/routers/photos.py), or written server-side for an import photo
+    (see scripts/import_places_backfill.py); either way the Celery
+    ``process_photo`` task then strips EXIF metadata, re-uploads the
     processed version, and runs AI tagging, flipping ``status`` to
     ``ready`` (or ``rejected`` on failure)."""
 
     __tablename__ = "photos"
+    __table_args__ = (
+        CheckConstraint(
+            "(rating_id IS NOT NULL) != (pizzeria_id IS NOT NULL)",
+            name="ck_photos_exactly_one_parent",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    rating_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("ratings.id"), nullable=False
+    rating_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ratings.id"), nullable=True
+    )
+    # Set instead of rating_id for a pizzeria-level import photo (Phase 9 —
+    # Google Places backfill); see ck_photos_exactly_one_parent above.
+    pizzeria_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("pizzerias.id"), nullable=True
     )
     uploaded_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
@@ -455,7 +523,8 @@ class Photo(Base):
         server_default=func.now(), onupdate=func.now()
     )
 
-    rating: Mapped["Rating"] = relationship(back_populates="photos")
+    rating: Mapped["Rating | None"] = relationship(back_populates="photos")
+    pizzeria: Mapped["Pizzeria | None"] = relationship(back_populates="photos")
     tags: Mapped[list["PhotoTag"]] = relationship(
         back_populates="photo", cascade="all, delete-orphan"
     )

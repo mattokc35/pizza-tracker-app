@@ -178,6 +178,11 @@ class PizzeriaOut(BaseModel):
     # view can show a rating badge per pin without an extra round trip per
     # pizzeria. None means no ratings yet.
     average_rating: Optional[float] = None
+    # CDN URL of the pizzeria's representative photo, if any (Phase 9 —
+    # Google Places backfill). Read straight off the ORM's Pizzeria.photo_url
+    # property (from_attributes); None for every pizzeria without an
+    # imported pizzeria-level Photo row.
+    photo_url: Optional[str] = None
 
 
 class PizzeriaListOut(BaseModel):
