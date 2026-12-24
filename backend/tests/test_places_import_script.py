@@ -24,7 +24,6 @@ from app.crud import ensure_importer_bot_user
 from app.database import Base
 from app.models import PIZZA_IMPORTER_BOT_ID, Photo, Pizzeria
 from app.places_import.client import NearbyPlace, PlaceDetails
-
 from scripts.import_places_backfill import run_import
 
 # A tiny 2-cell grid (the default radius/step still generates 2 overlapping

@@ -54,8 +54,8 @@ from app.models import (
 )
 from app.places_import.client import PlaceDetails, PlacesApiError, PlacesClient
 from app.places_import.cost import (
-    CostCeilingExceeded,
     DEFAULT_MAX_COST_USD,
+    CostCeilingExceeded,
     check_cost_ceiling,
     estimate_cost,
 )
@@ -81,7 +81,9 @@ _PIZZA_NAME_KEYWORDS = re.compile(
 )
 
 
-def _looks_like_pizzeria(name: str | None, primary_type: str | None, types: list[str]) -> bool:
+def _looks_like_pizzeria(
+    name: str | None, primary_type: str | None, types: list[str]
+) -> bool:
     if primary_type == "pizza_restaurant" or "pizza_restaurant" in types:
         return True
     return bool(name and _PIZZA_NAME_KEYWORDS.search(name))
@@ -115,7 +117,10 @@ class ImportSummary:
         print(f"Place Details calls:               {self.place_details_calls}")
         print(f"Inserted:                          {self.inserted}")
         print(f"Skipped (already imported):        {self.skipped_existing}")
-        print(f"Skipped (not a pizzeria on detail): {self.skipped_not_pizzeria_after_details}")
+        print(
+            f"Skipped (not a pizzeria on detail): "
+            f"{self.skipped_not_pizzeria_after_details}"
+        )
         print(f"Failed:                             {self.failed}")
         print(f"Photos fetched:                     {self.photos_fetched}")
         print(f"Photos failed:                      {self.photos_failed}")
@@ -134,7 +139,13 @@ class ImportSummary:
                 print(f"  ... and {len(self.errors) - 20} more")
 
 
-def _write_photo(db, client: PlacesClient, pizzeria: Pizzeria, photo_reference: str, summary: ImportSummary) -> None:
+def _write_photo(
+    db,
+    client: PlacesClient,
+    pizzeria: Pizzeria,
+    photo_reference: str,
+    summary: ImportSummary,
+) -> None:
     """Fetch one representative photo and write it through the existing
     Phase 4 storage + moderation pipeline, same as a user-submitted photo
     past the presign step: write raw bytes, create the Photo row
@@ -286,7 +297,9 @@ def run_import(
             if sleep_between_calls:
                 time.sleep(sleep_between_calls)
 
-            if not _looks_like_pizzeria(details.display_name, details.primary_type, details.types):
+            if not _looks_like_pizzeria(
+                details.display_name, details.primary_type, details.types
+            ):
                 summary.skipped_not_pizzeria_after_details += 1
                 continue
 

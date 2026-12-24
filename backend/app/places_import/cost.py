@@ -41,9 +41,15 @@ def actual_cost(
     against a monthly free cap already partly consumed by other GCP/Places
     usage this month (see docs/PLACES_IMPORT.md's risk note)."""
     return (
-        _billable_cost(nearby_search_calls, NEARBY_SEARCH_FREE_CALLS, NEARBY_SEARCH_PRICE_PER_1000)
-        + _billable_cost(place_details_calls, PLACE_DETAILS_FREE_CALLS, PLACE_DETAILS_PRICE_PER_1000)
-        + _billable_cost(place_photos_calls, PLACE_PHOTOS_FREE_CALLS, PLACE_PHOTOS_PRICE_PER_1000)
+        _billable_cost(
+            nearby_search_calls, NEARBY_SEARCH_FREE_CALLS, NEARBY_SEARCH_PRICE_PER_1000
+        )
+        + _billable_cost(
+            place_details_calls, PLACE_DETAILS_FREE_CALLS, PLACE_DETAILS_PRICE_PER_1000
+        )
+        + _billable_cost(
+            place_photos_calls, PLACE_PHOTOS_FREE_CALLS, PLACE_PHOTOS_PRICE_PER_1000
+        )
     )
 
 

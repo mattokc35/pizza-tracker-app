@@ -3,8 +3,8 @@ import pytest
 
 from app.places_import.cost import (
     ABSOLUTE_COST_CEILING_USD,
-    CostCeilingExceeded,
     DEFAULT_MAX_COST_USD,
+    CostCeilingExceeded,
     actual_cost,
     check_cost_ceiling,
     estimate_cost,
@@ -81,7 +81,8 @@ def test_check_cost_ceiling_force_overrides_max_but_not_absolute():
     estimate = estimate_cost(grid_cells=0, estimated_unique_places=3200)
     with pytest.raises(CostCeilingExceeded):
         check_cost_ceiling(estimate, max_cost_usd=DEFAULT_MAX_COST_USD, force=False)
-    check_cost_ceiling(estimate, max_cost_usd=DEFAULT_MAX_COST_USD, force=True)  # no raise
+    # no raise
+    check_cost_ceiling(estimate, max_cost_usd=DEFAULT_MAX_COST_USD, force=True)
 
 
 def test_check_cost_ceiling_absolute_ceiling_cannot_be_forced():

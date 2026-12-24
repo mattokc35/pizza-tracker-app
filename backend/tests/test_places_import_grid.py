@@ -60,6 +60,10 @@ def test_generate_grid_rejects_non_positive_sizes(kwargs):
 
 def test_generate_grid_rejects_inverted_bounds():
     with pytest.raises(ValueError):
-        generate_grid({"lat_min": 41.0, "lat_max": 40.0, "lng_min": -74.0, "lng_max": -73.0})
+        generate_grid(
+            {"lat_min": 41.0, "lat_max": 40.0, "lng_min": -74.0, "lng_max": -73.0}
+        )
     with pytest.raises(ValueError):
-        generate_grid({"lat_min": 40.0, "lat_max": 41.0, "lng_min": -73.0, "lng_max": -74.0})
+        generate_grid(
+            {"lat_min": 40.0, "lat_max": 41.0, "lng_min": -73.0, "lng_max": -74.0}
+        )
