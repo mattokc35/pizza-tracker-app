@@ -72,7 +72,7 @@ variable "image_tag" {
 }
 
 variable "app_secrets_arn" {
-  description = "Secrets Manager ARN holding this environment's Auth0 client secret/OpenAI key/Google Maps key/Sentry DSN. Leave empty until the user has created the real Auth0 app + populated the secret (see docs/AUTH0_SETUP.md) — every integration stays in stub mode until then."
+  description = "Secrets Manager ARN holding this environment's Auth0 client secret/OpenAI key/Google Maps key/Google Places key/Sentry DSN. Leave empty until the user has created the real Auth0 app + populated the secret (see docs/AUTH0_SETUP.md) — every integration stays in stub mode until then. The google_places_api_key entry is only needed when running the one-time scripts/import_places_backfill.py job (see docs/PLACES_IMPORT.md)."
   type        = string
   default     = ""
 }

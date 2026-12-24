@@ -155,5 +155,12 @@ class Settings(BaseSettings):
     log_format: str = "text"
     log_level: str = "INFO"
 
+    # Google Places API (New) (Phase 9 — one-time pizzeria backfill, see
+    # scripts/import_places_backfill.py and docs/PLACES_IMPORT.md). No
+    # stub fallback: unlike the integrations above this isn't used in
+    # normal app request paths, only by the one-time import script, which
+    # refuses to run against the real API without a real key configured.
+    google_places_api_key: str = ""
+
 
 settings = Settings()
