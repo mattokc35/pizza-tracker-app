@@ -19,10 +19,23 @@ pricing.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
 import httpx
+
+_T = TypeVar("_T")
+
+# Retried only for transient network failures (timeouts, connection
+# resets) — never for 4xx/5xx API responses (PlacesApiError), which are
+# either a real bug (bad field mask, bad key) or a server-side error that
+# a few retries aren't expected to fix. A handful of calls timing out
+# across ~2,000+ sequential requests against a real network (especially
+# Docker's networking layer) is expected and not itself a sign the job
+# should abort.
+_MAX_RETRIES = 3
+_RETRY_BACKOFF_SECONDS = 2.0
 
 _BASE_URL = "https://places.googleapis.com/v1"
 
@@ -87,6 +100,23 @@ class PlacesApiError(RuntimeError):
     """Raised on a non-2xx response from the Places API (New)."""
 
 
+def _with_retry(call: Callable[[], _T]) -> _T:
+    """Runs `call`, retrying on transient network errors (timeouts,
+    connection resets) with a short linear backoff. Does NOT retry
+    PlacesApiError (a real 4xx/5xx API response) — only httpx.TransportError
+    subclasses, which indicate the request never got a response at all."""
+    last_error: httpx.TransportError | None = None
+    for attempt in range(_MAX_RETRIES):
+        try:
+            return call()
+        except httpx.TransportError as exc:
+            last_error = exc
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+    assert last_error is not None
+    raise last_error
+
+
 class PlacesClient:
     """Thin synchronous wrapper over the 3 Places API (New) endpoints this
     import needs: Nearby Search, Place Details, Place Photo media."""
@@ -101,24 +131,26 @@ class PlacesClient:
         self, lat: float, lng: float, radius_meters: float
     ) -> list[NearbyPlace]:
         """One Nearby Search (New) call for a single grid cell circle."""
-        response = httpx.post(
-            f"{_BASE_URL}/places:searchNearby",
-            headers={
-                "X-Goog-Api-Key": self._api_key,
-                "X-Goog-FieldMask": NEARBY_SEARCH_FIELD_MASK,
-                "Content-Type": "application/json",
-            },
-            json={
-                "includedTypes": PIZZA_PLACE_TYPES,
-                "maxResultCount": MAX_RESULT_COUNT,
-                "locationRestriction": {
-                    "circle": {
-                        "center": {"latitude": lat, "longitude": lng},
-                        "radius": radius_meters,
-                    }
+        response = _with_retry(
+            lambda: httpx.post(
+                f"{_BASE_URL}/places:searchNearby",
+                headers={
+                    "X-Goog-Api-Key": self._api_key,
+                    "X-Goog-FieldMask": NEARBY_SEARCH_FIELD_MASK,
+                    "Content-Type": "application/json",
                 },
-            },
-            timeout=self._timeout,
+                json={
+                    "includedTypes": PIZZA_PLACE_TYPES,
+                    "maxResultCount": MAX_RESULT_COUNT,
+                    "locationRestriction": {
+                        "circle": {
+                            "center": {"latitude": lat, "longitude": lng},
+                            "radius": radius_meters,
+                        }
+                    },
+                },
+                timeout=self._timeout,
+            )
         )
         if response.is_error:
             raise PlacesApiError(
@@ -129,13 +161,15 @@ class PlacesClient:
 
     def get_place_details(self, place_id: str) -> PlaceDetails:
         """One Place Details (New) call for a single deduped Place ID."""
-        response = httpx.get(
-            f"{_BASE_URL}/places/{place_id}",
-            headers={
-                "X-Goog-Api-Key": self._api_key,
-                "X-Goog-FieldMask": PLACE_DETAILS_FIELD_MASK,
-            },
-            timeout=self._timeout,
+        response = _with_retry(
+            lambda: httpx.get(
+                f"{_BASE_URL}/places/{place_id}",
+                headers={
+                    "X-Goog-Api-Key": self._api_key,
+                    "X-Goog-FieldMask": PLACE_DETAILS_FIELD_MASK,
+                },
+                timeout=self._timeout,
+            )
         )
         if response.is_error:
             raise PlacesApiError(
@@ -152,11 +186,13 @@ class PlacesClient:
         endpoint that incurs the separate "Place Photo" SKU charge — the
         `photos` field on Nearby Search/Place Details responses (just a
         reference, not the image) does not."""
-        response = httpx.get(
-            f"{_BASE_URL}/{photo_reference}/media",
-            params={"maxWidthPx": max_width_px, "key": self._api_key},
-            timeout=self._timeout,
-            follow_redirects=True,
+        response = _with_retry(
+            lambda: httpx.get(
+                f"{_BASE_URL}/{photo_reference}/media",
+                params={"maxWidthPx": max_width_px, "key": self._api_key},
+                timeout=self._timeout,
+                follow_redirects=True,
+            )
         )
         if response.is_error:
             raise PlacesApiError(
