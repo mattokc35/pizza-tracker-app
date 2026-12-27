@@ -11,7 +11,12 @@
   },
   "dependencies": {
     "@auth0/nextjs-auth0": "^4.33.0",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@googlemaps/markerclusterer": "^2.6.2",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
+    "@mui/material-nextjs": "^9.6.0",
     "@sentry/nextjs": "^11.26.0",
     "@vis.gl/react-google-maps": "^1.10.2",
     "next": "14.2.35",

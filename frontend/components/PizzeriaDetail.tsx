@@ -3,6 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
+import Stack from "@mui/material/Stack";
+import Box from "@mui/material/Box";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import Typography from "@mui/material/Typography";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import Alert from "@mui/material/Alert";
+import AddIcon from "@mui/icons-material/Add";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/Delete";
 import { Pizzeria, Slice, deletePizzeria, updatePizzeria } from "@/lib/api";
 import { formatAverageRating } from "@/lib/format";
 import { isModerator, useCurrentUser } from "@/lib/useCurrentUser";
@@ -58,94 +70,115 @@ export function PizzeriaDetail({
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="flex items-start justify-between">
-          <div>
-            {editing ? (
-              <div className="space-y-2">
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="border rounded px-2 py-1 text-xl font-semibold w-full"
-                />
-                <input
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Address"
-                  className="border rounded px-2 py-1 text-sm w-full"
-                />
-              </div>
-            ) : (
-              <>
-                <h1 className="text-2xl font-semibold">{pizzeria.name}</h1>
-                {pizzeria.address && (
-                  <p className="text-gray-500 text-sm">{pizzeria.address}</p>
-                )}
-              </>
-            )}
-            <p className="mt-1 text-sm font-medium">
-              Overall rating: {formatAverageRating(pizzeria.average_rating)}
-            </p>
-          </div>
-          {isModerator(me) && (
-            <div className="flex items-center gap-3 text-sm">
+    <Stack spacing={3}>
+      <Card variant="outlined">
+        <CardContent>
+          <Stack
+            direction="row"
+            sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 2 }}
+          >
+            <Box sx={{ flex: 1, minWidth: 0 }}>
               {editing ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={status === "saving"}
-                    className="text-green-600 hover:underline disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(false)}
-                    className="text-gray-500 hover:underline"
-                  >
-                    Cancel
-                  </button>
-                </>
+                <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
+                  <TextField
+                    label="Name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    size="small"
+                    fullWidth
+                  />
+                  <TextField
+                    label="Address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Address"
+                    size="small"
+                    fullWidth
+                  />
+                </Stack>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(true)}
-                    className="text-blue-600 hover:underline"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    disabled={status === "saving"}
-                    className="text-red-600 hover:underline disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
+                  <Typography variant="h4" component="h1">
+                    {pizzeria.name}
+                  </Typography>
+                  {pizzeria.address && (
+                    <Typography variant="body2" color="text.secondary">
+                      {pizzeria.address}
+                    </Typography>
+                  )}
                 </>
               )}
-            </div>
+              <Typography variant="subtitle2" sx={{ mt: 1 }}>
+                Overall rating: {formatAverageRating(pizzeria.average_rating)}
+              </Typography>
+            </Box>
+            {isModerator(me) && (
+              <Stack direction="row" spacing={1}>
+                {editing ? (
+                  <>
+                    <Button
+                      size="small"
+                      color="success"
+                      onClick={handleSave}
+                      disabled={status === "saving"}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      onClick={() => setEditing(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <IconButton
+                      size="small"
+                      aria-label="Edit pizzeria"
+                      onClick={() => setEditing(true)}
+                    >
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      aria-label="Delete pizzeria"
+                      color="error"
+                      onClick={handleDelete}
+                      disabled={status === "saving"}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </>
+                )}
+              </Stack>
+            )}
+          </Stack>
+          {status === "error" && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              Something went wrong.
+            </Alert>
           )}
-        </div>
-        {status === "error" && (
-          <p className="text-sm text-red-600 mt-2">Something went wrong.</p>
-        )}
-      </div>
+        </CardContent>
+      </Card>
 
-      <div>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-medium">Slices</h2>
-          <Link
+      <Box>
+        <Stack
+          direction="row"
+          sx={{ alignItems: "center", justifyContent: "space-between", mb: 1.5 }}
+        >
+          <Typography variant="h6">Slices</Typography>
+          <Button
+            component={Link}
             href={`/pizzerias/${pizzeria.id}/slices/new`}
-            className="text-sm text-blue-600 hover:underline"
+            size="small"
+            startIcon={<AddIcon fontSize="small" />}
           >
             Add slice
-          </Link>
-        </div>
-        <ul className="mt-2 space-y-2">
+          </Button>
+        </Stack>
+        <Stack spacing={1.5}>
           {slices.map((s) => (
             <SliceItem
               key={s.id}
@@ -157,10 +190,12 @@ export function PizzeriaDetail({
             />
           ))}
           {slices.length === 0 && (
-            <p className="text-sm text-gray-500">No slices yet.</p>
+            <Typography variant="body2" color="text.secondary">
+              No slices yet.
+            </Typography>
           )}
-        </ul>
-      </div>
-    </div>
+        </Stack>
+      </Box>
+    </Stack>
   );
 }

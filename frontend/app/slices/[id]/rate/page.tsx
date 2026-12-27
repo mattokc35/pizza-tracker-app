@@ -1,10 +1,14 @@
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 import { RatingForm } from "@/components/RatingForm";
 
 export default function RateSlicePage({ params }: { params: { id: string } }) {
   return (
-    <div className="space-y-4 max-w-xl">
-      <h1 className="text-2xl font-semibold">Rate this Slice</h1>
+    <Stack spacing={3} sx={{ maxWidth: 640 }}>
+      <Typography variant="h4" component="h1">
+        Rate this Slice
+      </Typography>
       <RatingForm sliceId={params.id} />
-    </div>
+    </Stack>
   );
 }

@@ -2,6 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import Stack from "@mui/material/Stack";
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import Alert from "@mui/material/Alert";
 import { Slice, deleteSlice, updateSlice } from "@/lib/api";
 import { formatAverageRating } from "@/lib/format";
 import { isModerator, useCurrentUser } from "@/lib/useCurrentUser";
@@ -47,83 +55,88 @@ export function SliceItem({
   }
 
   return (
-    <li className="border rounded p-3 bg-white space-y-2">
-      <div className="flex items-center justify-between">
-        <div>
-          {editing ? (
-            <input
-              value={styleName}
-              onChange={(e) => setStyleName(e.target.value)}
-              className="border rounded px-2 py-1 text-sm"
-            />
-          ) : (
-            <p className="font-medium">{slice.style_name}</p>
-          )}
-          <p className="text-sm text-gray-500">
-            {formatAverageRating(slice.average_rating)}
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-sm">
-          <button
-            type="button"
-            onClick={() => setShowRatings((v) => !v)}
-            className="text-blue-600 hover:underline"
-          >
-            {showRatings ? "Hide ratings" : "Show ratings"}
-          </button>
-          <Link
-            href={`/slices/${slice.id}/rate`}
-            className="text-blue-600 hover:underline"
-          >
-            Rate this slice
-          </Link>
-          {isModerator(me) && !editing && (
-            <>
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                className="text-blue-600 hover:underline"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={status === "saving"}
-                className="text-red-600 hover:underline disabled:opacity-50"
-              >
-                Delete
-              </button>
-            </>
-          )}
-          {editing && (
-            <>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={status === "saving"}
-                className="text-green-600 hover:underline disabled:opacity-50"
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(false);
-                  setStyleName(slice.style_name);
-                }}
-                className="text-gray-500 hover:underline"
-              >
-                Cancel
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-      {status === "error" && (
-        <p className="text-sm text-red-600">Something went wrong.</p>
-      )}
-      {showRatings && <RatingsList sliceId={slice.id} />}
-    </li>
+    <Card variant="outlined" component="li" sx={{ listStyle: "none" }}>
+      <CardContent sx={{ "&:last-child": { pb: 2 } }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 1,
+          }}
+        >
+          <Box>
+            {editing ? (
+              <TextField
+                value={styleName}
+                onChange={(e) => setStyleName(e.target.value)}
+                size="small"
+              />
+            ) : (
+              <Typography sx={{ fontWeight: 600 }}>{slice.style_name}</Typography>
+            )}
+            <Typography variant="body2" color="text.secondary">
+              {formatAverageRating(slice.average_rating)}
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+            <Button size="small" onClick={() => setShowRatings((v) => !v)}>
+              {showRatings ? "Hide ratings" : "Show ratings"}
+            </Button>
+            <Button size="small" component={Link} href={`/slices/${slice.id}/rate`}>
+              Rate this slice
+            </Button>
+            {isModerator(me) && !editing && (
+              <>
+                <Button size="small" onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={handleDelete}
+                  disabled={status === "saving"}
+                >
+                  Delete
+                </Button>
+              </>
+            )}
+            {editing && (
+              <>
+                <Button
+                  size="small"
+                  color="success"
+                  onClick={handleSave}
+                  disabled={status === "saving"}
+                >
+                  Save
+                </Button>
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => {
+                    setEditing(false);
+                    setStyleName(slice.style_name);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </>
+            )}
+          </Stack>
+        </Stack>
+        {status === "error" && (
+          <Alert severity="error" sx={{ mt: 1.5 }}>
+            Something went wrong.
+          </Alert>
+        )}
+        {showRatings && (
+          <Box sx={{ mt: 2 }}>
+            <RatingsList sliceId={slice.id} />
+          </Box>
+        )}
+      </CardContent>
+    </Card>
   );
 }

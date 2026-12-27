@@ -1,7 +1,17 @@
 "use client";
 
+import Stack from "@mui/material/Stack";
+import MuiLink from "@mui/material/Link";
+import NextLink from "next/link";
 import { useAuthUser as useUser } from "@/lib/useAuthUser";
 import { isModerator, useCurrentUser } from "@/lib/useCurrentUser";
+
+const linkSx = {
+  fontSize: 14,
+  fontWeight: 500,
+  color: "text.secondary",
+  "&:hover": { color: "text.primary" },
+};
 
 /**
  * Shows login/logout links once a real Auth0 tenant is wired up (see
@@ -21,38 +31,37 @@ export function NavAuth() {
 
   if (user) {
     return (
-      <div className="ml-auto flex items-center gap-4">
+      <Stack direction="row" spacing={2.5} sx={{ alignItems: "center" }}>
         {me && (
-          <a
+          <MuiLink
+            component={NextLink}
             href={`/profile/${encodeURIComponent(me.username)}`}
-            className="text-sm text-blue-600 hover:underline"
+            underline="hover"
+            sx={linkSx}
           >
             My profile
-          </a>
+          </MuiLink>
         )}
         {me && (
-          <a href="/for-you" className="text-sm text-blue-600 hover:underline">
+          <MuiLink component={NextLink} href="/for-you" underline="hover" sx={linkSx}>
             For You
-          </a>
+          </MuiLink>
         )}
         {isModerator(me) && (
-          <a
-            href="/moderation"
-            className="text-sm text-blue-600 hover:underline"
-          >
+          <MuiLink component={NextLink} href="/moderation" underline="hover" sx={linkSx}>
             Moderation
-          </a>
+          </MuiLink>
         )}
-        <a href="/auth/logout" className="text-sm text-blue-600 hover:underline">
+        <MuiLink component={NextLink} href="/auth/logout" underline="hover" sx={linkSx}>
           Log out ({user.email ?? user.name})
-        </a>
-      </div>
+        </MuiLink>
+      </Stack>
     );
   }
 
   return (
-    <a href="/auth/login" className="ml-auto text-sm text-blue-600 hover:underline">
+    <MuiLink component={NextLink} href="/auth/login" underline="hover" sx={linkSx}>
       Log in
-    </a>
+    </MuiLink>
   );
 }

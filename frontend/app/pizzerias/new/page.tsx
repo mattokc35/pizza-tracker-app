@@ -2,6 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import Alert from "@mui/material/Alert";
 import { createPizzeria } from "@/lib/api";
 
 export default function NewPizzeriaPage() {
@@ -25,40 +30,33 @@ export default function NewPizzeriaPage() {
   }
 
   return (
-    <div className="space-y-4 max-w-md">
-      <h1 className="text-2xl font-semibold">Add a Pizzeria</h1>
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div>
-          <label htmlFor="name" className="block text-sm mb-1">
-            Name
-          </label>
-          <input
-            id="name"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full border rounded p-2 text-sm"
-          />
-        </div>
-        <div>
-          <label htmlFor="address" className="block text-sm mb-1">
-            Address
-          </label>
-          <input
-            id="address"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            className="w-full border rounded p-2 text-sm"
-          />
-        </div>
-        {error && <p className="text-red-600 text-sm">{error}</p>}
-        <button
-          type="submit"
-          className="bg-blue-600 text-white px-4 py-2 rounded text-sm"
-        >
+    <Stack spacing={3} sx={{ maxWidth: 440 }}>
+      <Typography variant="h4" component="h1">
+        Add a Pizzeria
+      </Typography>
+      <Stack component="form" onSubmit={handleSubmit} spacing={2.5}>
+        <TextField
+          id="name"
+          label="Name"
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          size="small"
+          fullWidth
+        />
+        <TextField
+          id="address"
+          label="Address"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          size="small"
+          fullWidth
+        />
+        {error && <Alert severity="error">{error}</Alert>}
+        <Button type="submit" variant="contained" sx={{ alignSelf: "flex-start" }}>
           Create Pizzeria
-        </button>
-      </form>
-    </div>
+        </Button>
+      </Stack>
+    </Stack>
   );
 }
