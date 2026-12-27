@@ -30,6 +30,14 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    # Overrides the image's CMD (which runs plain uvicorn, used in
+    # production) with --reload for local dev, so edits to the
+    # bind-mounted ./backend code above take effect immediately like the
+    # frontend's `npm run dev`, instead of requiring
+    # `docker compose restart backend`. This is compose-only: the
+    # production image/ECS task definition still uses the Dockerfile's
+    # CMD unmodified.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     # .env.example provides safe placeholder defaults (AUTH_STUB_MODE=true
     # etc). ./backend/.env, if present (gitignored, not committed), loads
     # after it and overrides with real secrets for local dev.
