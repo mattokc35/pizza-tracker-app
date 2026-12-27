@@ -85,8 +85,8 @@ export default async function HomePage() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    background: (theme) =>
-                      `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.primary.dark})`,
+                    bgcolor: "primary.main",
+                    backgroundImage: "linear-gradient(135deg, transparent, rgba(0, 0, 0, 0.18))",
                   }}
                 >
                   <LocalPizzaIcon sx={{ color: "primary.contrastText" }} />

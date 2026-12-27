@@ -74,11 +74,12 @@ test("map search: near me shows the pizzeria created above", async ({
 
 test("concierge chat: stub LLM replies to a plain greeting", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByText(pizzeriaName, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Toggle pizza concierge chat" }).click();
   await page.getByPlaceholder("Ask the concierge...").fill("hi there");
   await page.getByRole("button", { name: "Send" }).click();
 
-  await expect(page.getByText(/pizza concierge/i)).toBeVisible();
+  await expect(page.getByText("Hey! I'm the pizza concierge")).toBeVisible();
 });
 
 test("data export: downloads the current user's data", async ({ page }) => {
