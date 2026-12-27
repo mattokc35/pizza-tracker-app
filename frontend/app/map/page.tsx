@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import type { PizzeriaMapHandle } from "@/components/PizzeriaMap";
+import type { MapViewport, PizzeriaMapHandle } from "@/components/PizzeriaMap";
 import { NearMeButton, type Coordinates } from "@/components/NearMeButton";
 import { listPizzerias, listPizzeriasNear, type Pizzeria } from "@/lib/api";
 import { formatAverageRating, formatDistance } from "@/lib/format";
@@ -23,11 +23,24 @@ const PizzeriaMap = dynamic(() => import("@/components/PizzeriaMap"), {
 
 const NEAR_ME_RADIUS_MILES = 3;
 
+// Above this radius (i.e. zoomed out past roughly a metro-area view), don't
+// auto-fetch on every pan/zoom — a 1000+ mile radius query is both
+// expensive and not useful ("see what's nearby" stops meaning anything at
+// that scale). The existing viewport-radius-100-result list is left as-is
+// and a hint is shown instead.
+const MAX_AUTO_FETCH_RADIUS_MILES = 50;
+
+type ViewMode = "all" | "near_me" | "viewport" | "zoomed_out";
+
 export default function MapPage() {
   const [pizzerias, setPizzerias] = useState<Pizzeria[]>([]);
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isNearMeMode, setIsNearMeMode] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("all");
+  // Total matches for the current viewport query, vs. the (capped-at-100)
+  // `pizzerias.length` actually shown — used to tell the user there's more
+  // to see if they zoom in.
+  const [viewportTotal, setViewportTotal] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const mapRef = useRef<PizzeriaMapHandle | null>(null);
@@ -67,7 +80,7 @@ export default function MapPage() {
 
   async function handleNearMe(coords: Coordinates) {
     setUserLocation(coords);
-    setIsNearMeMode(true);
+    setViewMode("near_me");
     try {
       const result = await listPizzeriasNear(
         coords.lat,
@@ -75,9 +88,34 @@ export default function MapPage() {
         NEAR_ME_RADIUS_MILES
       );
       setPizzerias(result.items);
+      setViewportTotal(result.total);
       setLoadError(null);
     } catch {
       setLoadError("Could not load nearby pizzerias.");
+    }
+  }
+
+  // Map panned/zoomed (debounced inside PizzeriaMap): refetch pizzerias for
+  // whatever area is now visible, unless zoomed out too far to be useful.
+  async function handleViewportChange({ center, radiusMiles }: MapViewport) {
+    if (radiusMiles > MAX_AUTO_FETCH_RADIUS_MILES) {
+      setViewMode("zoomed_out");
+      return;
+    }
+    try {
+      const result = await listPizzeriasNear(
+        center.lat,
+        center.lng,
+        radiusMiles,
+        1,
+        100
+      );
+      setPizzerias(result.items);
+      setViewportTotal(result.total);
+      setViewMode("viewport");
+      setLoadError(null);
+    } catch {
+      setLoadError("Could not load pizzerias for this area.");
     }
   }
 
@@ -96,6 +134,9 @@ export default function MapPage() {
     mapRef.current?.focusPizzeria(id);
   }
 
+  const hasMoreThanShown =
+    viewportTotal != null && viewportTotal > pizzerias.length;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -105,10 +146,28 @@ export default function MapPage() {
 
       {loadError && <p className="text-red-600 text-sm">{loadError}</p>}
 
-      {isNearMeMode && (
+      {viewMode === "zoomed_out" && (
+        <p className="text-sm text-gray-500">
+          Zoom in to see pizzerias in this area.
+        </p>
+      )}
+
+      {viewMode === "near_me" && (
         <p className="text-sm text-gray-500">
           Showing pizzerias within {NEAR_ME_RADIUS_MILES} miles of your
-          location, nearest first.
+          location, nearest first
+          {hasMoreThanShown && " (showing the closest 100 — zoom in to see more)"}
+          .
+        </p>
+      )}
+
+      {viewMode === "viewport" && (
+        <p className="text-sm text-gray-500">
+          Showing pizzerias in the current map view
+          {hasMoreThanShown
+            ? ` (closest 100 of ${viewportTotal} — zoom in to see more)`
+            : ""}
+          .
         </p>
       )}
 
@@ -118,6 +177,7 @@ export default function MapPage() {
         userLocation={userLocation}
         selectedId={selectedId}
         onSelectPizzeria={handleSelectOnMap}
+        onViewportChange={handleViewportChange}
       />
 
       <ul className="space-y-2">
