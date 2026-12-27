@@ -19,6 +19,13 @@ import { MarkerClusterer } from "@googlemaps/markerclusterer";
 import type { Pizzeria } from "@/lib/api";
 import { formatAverageRating, formatDistance, formatRatingBadge } from "@/lib/format";
 import { ratingBadgeColor } from "@/lib/mapPins";
+import { viewportRadiusMiles } from "@/lib/mapViewport";
+
+// How long to wait after the map goes idle (stops panning/zooming) before
+// reporting the new viewport, so a continuous drag/zoom gesture (which
+// fires many intermediate "idle" events as it settles) triggers one
+// refetch instead of many.
+const VIEWPORT_CHANGE_DEBOUNCE_MS = 400;
 
 // A browser-exposed key, restricted (in Cloud Console) to HTTP referrers and
 // the Maps JavaScript API — a different restriction than the server-side
@@ -112,6 +119,14 @@ export interface PizzeriaMapHandle {
   focusPizzeria: (id: string) => void;
 }
 
+export interface MapViewport {
+  center: { lat: number; lng: number };
+  /** Distance from `center` to the farthest visible corner, in miles — a
+   * circle of this radius fully covers the (smaller, rectangular) on-screen
+   * viewport. */
+  radiusMiles: number;
+}
+
 interface PizzeriaMapProps {
   pizzerias: Pizzeria[];
   userLocation?: { lat: number; lng: number } | null;
@@ -119,6 +134,9 @@ interface PizzeriaMapProps {
   zoom?: number;
   selectedId?: string | null;
   onSelectPizzeria?: (id: string) => void;
+  /** Called (debounced) whenever the user pans or zooms the map, so the
+   * parent can refetch pizzerias for the newly visible area. */
+  onViewportChange?: (viewport: MapViewport) => void;
 }
 
 const DEFAULT_CENTER = { lat: 39.8283, lng: -98.5795 };
@@ -238,6 +256,45 @@ function UserLocationMarker({ position }: { position: { lat: number; lng: number
   return null;
 }
 
+/** Reports the map's center + an estimated covering radius (debounced)
+ * every time the map goes idle (pan/zoom/programmatic recenter all fire
+ * Google Maps' "idle" event once they settle), so the parent can refetch
+ * pizzerias for whatever area is currently on screen. */
+function ViewportChangeReporter({
+  onViewportChange,
+}: {
+  onViewportChange?: (viewport: MapViewport) => void;
+}) {
+  const map = useMap();
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!map || !onViewportChange) return;
+
+    const listener = map.addListener("idle", () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      timeoutRef.current = setTimeout(() => {
+        const center = map.getCenter();
+        const bounds = map.getBounds();
+        if (!center || !bounds) return;
+        const centerLiteral = toLatLngLiteral(center);
+        const radiusMiles = viewportRadiusMiles(
+          centerLiteral,
+          toLatLngLiteral(bounds.getNorthEast())
+        );
+        onViewportChange({ center: centerLiteral, radiusMiles });
+      }, VIEWPORT_CHANGE_DEBOUNCE_MS);
+    });
+
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      listener.remove();
+    };
+  }, [map, onViewportChange]);
+
+  return null;
+}
+
 /** Pans/zooms the map (imperatively, so it doesn't fight the user's own
  * panning) whenever the center the parent wants changes — on first
  * geolocation and whenever a different pizzeria/location is focused. */
@@ -274,6 +331,7 @@ function MapContent({
   zoom = 4,
   selectedId,
   onSelectPizzeria,
+  onViewportChange,
   handleRef,
 }: MapContentProps) {
   const map = useMap();
@@ -342,6 +400,7 @@ function MapContent({
       {recenterTarget && (
         <MapRecenterOnChange center={recenterTarget} zoom={recenterZoom} />
       )}
+      <ViewportChangeReporter onViewportChange={onViewportChange} />
       <ClusteredPizzeriaMarkers
         pizzerias={geocoded}
         selectedId={selectedId}
