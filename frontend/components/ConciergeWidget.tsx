@@ -1,6 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Box from "@mui/material/Box";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import IconButton from "@mui/material/IconButton";
+import TextField from "@mui/material/TextField";
+import Fab from "@mui/material/Fab";
+import CloseIcon from "@mui/icons-material/Close";
+import SendIcon from "@mui/icons-material/Send";
 import { useCurrentUser } from "@/lib/useCurrentUser";
 import {
   ConciergeMessageResponse,
@@ -65,80 +74,123 @@ export function ConciergeWidget() {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <Box sx={{ position: "fixed", bottom: 16, right: 16, zIndex: (t) => t.zIndex.tooltip }}>
       {open && (
-        <div className="mb-2 flex h-[32rem] w-80 flex-col rounded-lg border border-gray-200 bg-white shadow-xl">
-          <div className="flex items-center justify-between border-b px-3 py-2">
-            <p className="font-semibold text-sm">🍕 Pizza Concierge</p>
-            <button
+        <Paper
+          elevation={8}
+          sx={{
+            mb: 1.5,
+            width: 320,
+            height: "32rem",
+            display: "flex",
+            flexDirection: "column",
+            borderRadius: 3,
+            overflow: "hidden",
+          }}
+        >
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: "center",
+              justifyContent: "space-between",
+              px: 1.5,
+              py: 1,
+              borderBottom: "1px solid",
+              borderColor: "divider",
+            }}
+          >
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              🍕 Pizza Concierge
+            </Typography>
+            <IconButton
               aria-label="Close concierge"
+              size="small"
               onClick={() => setOpen(false)}
-              className="text-gray-400 hover:text-gray-600"
             >
-              ✕
-            </button>
-          </div>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Stack>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-3">
+          <Stack spacing={1.5} sx={{ flex: 1, overflowY: "auto", p: 1.5 }}>
             {turns.length === 0 && (
-              <p className="text-xs text-gray-400">
+              <Typography variant="caption" color="text.secondary">
                 Ask me things like &ldquo;find me a thin-crust place near
                 Hoboken with great value&rdquo; or &ldquo;what do you
                 recommend for me?&rdquo;
-              </p>
+              </Typography>
             )}
             {turns.map((turn, i) => (
-              <div key={i} className="space-y-2">
-                <div
-                  className={
-                    turn.role === "user"
-                      ? "ml-auto max-w-[85%] rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white"
-                      : "max-w-[85%] rounded-lg bg-gray-100 px-3 py-1.5 text-sm"
-                  }
+              <Stack key={i} spacing={1}>
+                <Box
+                  sx={{
+                    maxWidth: "85%",
+                    ml: turn.role === "user" ? "auto" : 0,
+                    borderRadius: 2,
+                    px: 1.5,
+                    py: 0.75,
+                    fontSize: 14,
+                    bgcolor: turn.role === "user" ? "primary.main" : "action.hover",
+                    color: turn.role === "user" ? "primary.contrastText" : "text.primary",
+                  }}
                 >
                   {turn.text}
-                </div>
+                </Box>
                 {turn.results && turn.results.length > 0 && (
-                  <div className="space-y-2">
+                  <Stack spacing={1}>
                     {turn.results.map((item) => (
                       <ConciergePizzeriaCard key={item.id} item={item} />
                     ))}
-                  </div>
+                  </Stack>
                 )}
-              </div>
+              </Stack>
             ))}
             {sending && (
-              <p className="text-xs text-gray-400">Thinking…</p>
+              <Typography variant="caption" color="text.secondary">
+                Thinking…
+              </Typography>
             )}
-            {error && <p className="text-xs text-red-600">{error}</p>}
-          </div>
+            {error && (
+              <Typography variant="caption" color="error">
+                {error}
+              </Typography>
+            )}
+          </Stack>
 
-          <form onSubmit={handleSend} className="flex gap-2 border-t p-2">
-            <input
+          <Stack
+            component="form"
+            onSubmit={handleSend}
+            direction="row"
+            spacing={1}
+            sx={{ p: 1, borderTop: "1px solid", borderColor: "divider" }}
+          >
+            <TextField
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask the concierge..."
-              className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
               disabled={sending}
+              size="small"
+              fullWidth
             />
-            <button
+            <IconButton
               type="submit"
+              color="primary"
               disabled={sending || !input.trim()}
-              className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-50"
+              aria-label="Send"
             >
-              Send
-            </button>
-          </form>
-        </div>
+              <SendIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+        </Paper>
       )}
 
-      <button
+      <Fab
+        color="primary"
         onClick={() => setOpen((v) => !v)}
         aria-label="Toggle pizza concierge chat"
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-xl text-white shadow-lg hover:bg-blue-700"
+        sx={{ fontSize: 22 }}
       >
         🍕
-      </button>
-    </div>
+      </Fab>
+    </Box>
   );
 }

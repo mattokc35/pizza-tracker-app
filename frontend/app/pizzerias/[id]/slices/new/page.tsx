@@ -2,6 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import Alert from "@mui/material/Alert";
 import { createSlice } from "@/lib/api";
 
 export default function NewSlicePage({
@@ -32,30 +37,26 @@ export default function NewSlicePage({
   }
 
   return (
-    <div className="space-y-4 max-w-md">
-      <h1 className="text-2xl font-semibold">Add a Slice</h1>
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div>
-          <label htmlFor="styleName" className="block text-sm mb-1">
-            Style Name
-          </label>
-          <input
-            id="styleName"
-            required
-            value={styleName}
-            onChange={(e) => setStyleName(e.target.value)}
-            className="w-full border rounded p-2 text-sm"
-            placeholder="e.g. Neapolitan, Sicilian, Grandma..."
-          />
-        </div>
-        {error && <p className="text-red-600 text-sm">{error}</p>}
-        <button
-          type="submit"
-          className="bg-blue-600 text-white px-4 py-2 rounded text-sm"
-        >
+    <Stack spacing={3} sx={{ maxWidth: 440 }}>
+      <Typography variant="h4" component="h1">
+        Add a Slice
+      </Typography>
+      <Stack component="form" onSubmit={handleSubmit} spacing={2.5}>
+        <TextField
+          id="styleName"
+          label="Style Name"
+          required
+          value={styleName}
+          onChange={(e) => setStyleName(e.target.value)}
+          placeholder="e.g. Neapolitan, Sicilian, Grandma..."
+          size="small"
+          fullWidth
+        />
+        {error && <Alert severity="error">{error}</Alert>}
+        <Button type="submit" variant="contained" sx={{ alignSelf: "flex-start" }}>
           Add Slice
-        </button>
-      </form>
-    </div>
+        </Button>
+      </Stack>
+    </Stack>
   );
 }

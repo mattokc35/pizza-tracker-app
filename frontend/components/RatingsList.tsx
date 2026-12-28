@@ -1,6 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Box from "@mui/material/Box";
+import Stack from "@mui/material/Stack";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import Typography from "@mui/material/Typography";
+import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
 import {
   FlagReason,
   Photo,
@@ -39,65 +46,76 @@ function PhotoThumbnail({ photo }: { photo: Photo }) {
   }
 
   return (
-    <div className="space-y-1">
+    <Stack spacing={0.5} sx={{ width: 80 }}>
       {photo.cdn_url && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={photo.cdn_url}
           alt="Rating photo"
-          className="w-20 h-20 object-cover rounded border"
+          style={{
+            width: 80,
+            height: 80,
+            objectFit: "cover",
+            borderRadius: 8,
+            border: "1px solid var(--mui-palette-divider, #e3e6ea)",
+          }}
         />
       )}
       {photo.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
           {photo.tags.map((tag) => (
-            <span
-              key={tag.id}
-              className="text-[10px] bg-gray-100 text-gray-600 rounded px-1 py-0.5"
-            >
-              {tag.label}
-            </span>
+            <Chip key={tag.id} label={tag.label} size="small" variant="outlined" sx={{ height: 18, fontSize: 10 }} />
           ))}
-        </div>
+        </Box>
       )}
-      <div className="text-[10px]">
+      <Box sx={{ fontSize: 10 }}>
         {flagState === "idle" && (
-          <button
-            type="button"
+          <Button
+            size="small"
+            color="error"
             onClick={() => setFlagState("choosing")}
-            className="text-red-600 hover:underline"
+            sx={{ minWidth: 0, p: 0, fontSize: 11 }}
           >
             Flag photo
-          </button>
+          </Button>
         )}
         {flagState === "choosing" && (
-          <div className="flex flex-wrap gap-1">
+          <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
             {FLAG_REASONS.map((r) => (
-              <button
+              <Button
                 key={r.value}
-                type="button"
+                size="small"
+                color="error"
                 onClick={() => handleFlag(r.value)}
-                className="text-red-600 hover:underline"
+                sx={{ minWidth: 0, p: 0, fontSize: 11 }}
               >
                 {r.label}
-              </button>
+              </Button>
             ))}
-          </div>
+          </Stack>
         )}
         {flagState === "saving" && (
-          <span className="text-gray-400">Flagging…</span>
+          <Typography variant="caption" color="text.secondary">
+            Flagging…
+          </Typography>
         )}
         {flagState === "done" && (
-          <span className="text-green-600">Flagged</span>
+          <Typography variant="caption" color="success.main">
+            Flagged
+          </Typography>
         )}
         {flagState === "duplicate" && (
-          <span className="text-gray-400">Already flagged</span>
+          <Typography variant="caption" color="text.secondary">
+            Already flagged
+          </Typography>
         )}
         {flagState === "error" && (
-          <span className="text-red-600">Could not flag photo</span>
+          <Typography variant="caption" color="error">
+            Could not flag photo
+          </Typography>
         )}
-      </div>
-    </div>
+      </Box>
+    </Stack>
   );
 }
 
@@ -142,76 +160,86 @@ function RatingRow({
   }
 
   return (
-    <li className="border rounded p-3 bg-white space-y-2">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm text-gray-700">
-          {rating.notes || <span className="text-gray-400">No notes</span>}
-        </p>
-        <p className="text-xs text-gray-400 whitespace-nowrap">
-          {new Date(rating.created_at).toLocaleDateString()}
-        </p>
-      </div>
+    <Card variant="outlined" component="li" sx={{ listStyle: "none" }}>
+      <CardContent sx={{ "&:last-child": { pb: 2 } }}>
+        <Stack spacing={1.5}>
+          <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 1.5 }}>
+            <Typography variant="body2" color={rating.notes ? "text.primary" : "text.secondary"}>
+              {rating.notes || "No notes"}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+              {new Date(rating.created_at).toLocaleDateString()}
+            </Typography>
+          </Stack>
 
-      {(rating.photos?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {rating.photos.map((photo) => (
-            <PhotoThumbnail key={photo.id} photo={photo} />
-          ))}
-        </div>
-      )}
+          {(rating.photos?.length ?? 0) > 0 && (
+            <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
+              {rating.photos.map((photo) => (
+                <PhotoThumbnail key={photo.id} photo={photo} />
+              ))}
+            </Stack>
+          )}
 
-      <div className="flex items-center gap-3 text-xs">
-        {flagState === "idle" && (
-          <button
-            type="button"
-            onClick={() => setFlagState("choosing")}
-            className="text-red-600 hover:underline"
-          >
-            Flag
-          </button>
-        )}
-        {flagState === "choosing" && (
-          <div className="flex items-center gap-2">
-            {FLAG_REASONS.map((r) => (
-              <button
-                key={r.value}
-                type="button"
-                onClick={() => handleFlag(r.value)}
-                className="text-red-600 hover:underline"
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+            {flagState === "idle" && (
+              <Button size="small" color="error" onClick={() => setFlagState("choosing")}>
+                Flag
+              </Button>
+            )}
+            {flagState === "choosing" && (
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                {FLAG_REASONS.map((r) => (
+                  <Button
+                    key={r.value}
+                    size="small"
+                    color="error"
+                    onClick={() => handleFlag(r.value)}
+                  >
+                    {r.label}
+                  </Button>
+                ))}
+              </Stack>
+            )}
+            {flagState === "saving" && (
+              <Typography variant="caption" color="text.secondary">
+                Flagging…
+              </Typography>
+            )}
+            {flagState === "done" && (
+              <Typography variant="caption" color="success.main">
+                Flagged for review
+              </Typography>
+            )}
+            {flagState === "duplicate" && (
+              <Typography variant="caption" color="text.secondary">
+                You already flagged this
+              </Typography>
+            )}
+            {flagState === "error" && (
+              <Typography variant="caption" color="error">
+                Could not flag rating
+              </Typography>
+            )}
+
+            {canModerate && (
+              <Button
+                size="small"
+                color="error"
+                onClick={handleDelete}
+                disabled={deleteState === "saving"}
               >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {flagState === "saving" && (
-          <span className="text-gray-400">Flagging…</span>
-        )}
-        {flagState === "done" && (
-          <span className="text-green-600">Flagged for review</span>
-        )}
-        {flagState === "duplicate" && (
-          <span className="text-gray-400">You already flagged this</span>
-        )}
-        {flagState === "error" && (
-          <span className="text-red-600">Could not flag rating</span>
-        )}
-
-        {canModerate && (
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={deleteState === "saving"}
-            className="text-red-600 hover:underline disabled:opacity-50"
-          >
-            {deleteState === "saving" ? "Deleting…" : "Delete"}
-          </button>
-        )}
-        {deleteState === "error" && (
-          <span className="text-red-600">Could not delete rating</span>
-        )}
-      </div>
-    </li>
+                {deleteState === "saving" ? "Deleting…" : "Delete"}
+              </Button>
+            )}
+            {deleteState === "error" && (
+              <Typography variant="caption" color="error">
+                Could not delete rating
+              </Typography>
+            )}
+          </Stack>
+        </Stack>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -233,14 +261,22 @@ export function RatingsList({ sliceId }: { sliceId: string }) {
   }, [sliceId]);
 
   if (ratings === null) {
-    return <p className="text-sm text-gray-500">Loading ratings…</p>;
+    return (
+      <Typography variant="body2" color="text.secondary">
+        Loading ratings…
+      </Typography>
+    );
   }
   if (ratings.length === 0) {
-    return <p className="text-sm text-gray-500">No ratings yet.</p>;
+    return (
+      <Typography variant="body2" color="text.secondary">
+        No ratings yet.
+      </Typography>
+    );
   }
 
   return (
-    <ul className="space-y-2">
+    <Stack component="ul" spacing={1.5} sx={{ p: 0, m: 0 }}>
       {ratings.map((rating) => (
         <RatingRow
           key={rating.id}
@@ -251,6 +287,6 @@ export function RatingsList({ sliceId }: { sliceId: string }) {
           }
         />
       ))}
-    </ul>
+    </Stack>
   );
 }

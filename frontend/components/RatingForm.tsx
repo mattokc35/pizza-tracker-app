@@ -1,6 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Stack from "@mui/material/Stack";
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import Slider from "@mui/material/Slider";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import Alert from "@mui/material/Alert";
+import Divider from "@mui/material/Divider";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
   ALLOWED_PHOTO_CONTENT_TYPES,
   MAX_PHOTOS_PER_RATING,
@@ -58,6 +67,7 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
   const [photoUploadStatus, setPhotoUploadStatus] = useState<
     "idle" | "uploading" | "done" | "error"
   >("idle");
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   function setScore(key: string, value: number) {
     setScores((prev) => ({ ...prev, [key]: value }));
@@ -131,89 +141,135 @@ export function RatingForm({ sliceId }: { sliceId: string }) {
   const allFields = [...REQUIRED_FIELDS, ...OPTIONAL_FIELDS];
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {allFields.map(({ key, label }) => (
-        <div key={key} className="flex items-center gap-3">
-          <label htmlFor={key} className="w-56 text-sm">
-            {label}
-          </label>
-          <input
-            id={key}
-            type="range"
-            min={0}
-            max={10}
-            value={scores[key] ?? ""}
-            onChange={(e) => setScore(key, Number(e.target.value))}
-            className="flex-1"
-          />
-          <span className="w-6 text-sm text-right">{scores[key] ?? "–"}</span>
-        </div>
-      ))}
+    <Box component="form" onSubmit={handleSubmit}>
+      <Stack spacing={2.5}>
+        <Stack spacing={2}>
+          {allFields.map(({ key, label }) => (
+            <Box
+              key={key}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 2.5,
+              }}
+            >
+              <Typography
+                component="label"
+                htmlFor={key}
+                variant="body2"
+                sx={{ width: { xs: 140, sm: 220 }, flexShrink: 0 }}
+              >
+                {label}
+              </Typography>
+              <Slider
+                id={key}
+                size="small"
+                min={0}
+                max={10}
+                step={1}
+                value={scores[key] ?? 0}
+                onChange={(_e, value) => setScore(key, value as number)}
+                valueLabelDisplay="auto"
+                color="primary"
+              />
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ width: 24, textAlign: "right", flexShrink: 0 }}
+              >
+                {scores[key] ?? "–"}
+              </Typography>
+            </Box>
+          ))}
+        </Stack>
 
-      <div>
-        <label htmlFor="notes" className="block text-sm mb-1">
-          Notes
-        </label>
-        <textarea
+        <Divider />
+
+        <TextField
           id="notes"
+          label="Notes"
+          multiline
+          minRows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-full border rounded p-2 text-sm"
-          rows={3}
+          fullWidth
         />
-      </div>
 
-      <div>
-        <label htmlFor="photos" className="block text-sm mb-1">
-          Photos (optional, up to {MAX_PHOTOS_PER_RATING}, JPEG/PNG/WebP,
-          10MB max each)
-        </label>
-        <input
-          id="photos"
-          type="file"
-          accept={ALLOWED_PHOTO_CONTENT_TYPES.join(",")}
-          multiple
-          onChange={handlePhotoChange}
-          className="text-sm"
-        />
-        {photoFiles.length > 0 && (
-          <p className="text-xs text-gray-500 mt-1">
-            {photoFiles.length} photo{photoFiles.length > 1 ? "s" : ""}{" "}
-            selected
-          </p>
+        <Box>
+          <Typography
+            component="label"
+            htmlFor="photos"
+            variant="body2"
+            sx={{ display: "block", mb: 1 }}
+          >
+            Photos (optional, up to {MAX_PHOTOS_PER_RATING}, JPEG/PNG/WebP,
+            10MB max each)
+          </Typography>
+          <Button
+            type="button"
+            variant="outlined"
+            size="small"
+            startIcon={<UploadFileIcon fontSize="small" />}
+            onClick={() => photoInputRef.current?.click()}
+          >
+            Choose photos
+          </Button>
+          <input
+            id="photos"
+            ref={photoInputRef}
+            type="file"
+            accept={ALLOWED_PHOTO_CONTENT_TYPES.join(",")}
+            multiple
+            onChange={handlePhotoChange}
+            style={{
+              clip: "rect(0 0 0 0)",
+              clipPath: "inset(50%)",
+              height: 1,
+              overflow: "hidden",
+              position: "absolute",
+              whiteSpace: "nowrap",
+              width: 1,
+            }}
+          />
+          {photoFiles.length > 0 && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+              {photoFiles.length} photo{photoFiles.length > 1 ? "s" : ""}{" "}
+              selected
+            </Typography>
+          )}
+          {photoError && (
+            <Typography variant="caption" color="error" sx={{ display: "block", mt: 1 }}>
+              {photoError}
+            </Typography>
+          )}
+        </Box>
+
+        <Box>
+          <Button type="submit" variant="contained" disabled={status === "saving"}>
+            {status === "saving" ? "Submitting…" : "Submit Rating"}
+          </Button>
+        </Box>
+
+        {status === "done" && (
+          <Alert severity="success">Rating submitted!</Alert>
         )}
-        {photoError && (
-          <p className="text-xs text-red-600 mt-1">{photoError}</p>
+        {status === "error" && (
+          <Alert severity="error">
+            Something went wrong submitting the rating.
+          </Alert>
         )}
-      </div>
-
-      <button
-        type="submit"
-        disabled={status === "saving"}
-        className="bg-blue-600 text-white px-4 py-2 rounded text-sm disabled:opacity-50"
-      >
-        {status === "saving" ? "Submitting…" : "Submit Rating"}
-      </button>
-
-      {status === "done" && (
-        <p className="text-green-600 text-sm">Rating submitted!</p>
-      )}
-      {status === "error" && (
-        <p className="text-red-600 text-sm">
-          Something went wrong submitting the rating.
-        </p>
-      )}
-      {photoUploadStatus === "uploading" && (
-        <p className="text-gray-500 text-sm">Uploading photos…</p>
-      )}
-      {photoUploadStatus === "done" && (
-        <p className="text-green-600 text-sm">Photos uploaded!</p>
-      )}
-      {photoUploadStatus === "error" && (
-        <p className="text-red-600 text-sm">
-          Rating saved, but one or more photos failed to upload.
-        </p>
-      )}
-    </form>
+        {photoUploadStatus === "uploading" && (
+          <Alert severity="info">Uploading photos…</Alert>
+        )}
+        {photoUploadStatus === "done" && (
+          <Alert severity="success">Photos uploaded!</Alert>
+        )}
+        {photoUploadStatus === "error" && (
+          <Alert severity="error">
+            Rating saved, but one or more photos failed to upload.
+          </Alert>
+        )}
+      </Stack>
+    </Box>
   );
 }

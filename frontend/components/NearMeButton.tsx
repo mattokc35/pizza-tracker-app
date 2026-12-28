@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Stack from "@mui/material/Stack";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+import NearMeIcon from "@mui/icons-material/NearMe";
 
 export interface Coordinates {
   lat: number;
@@ -72,16 +76,21 @@ export function NearMeButton({ onLocated, disabled }: NearMeButtonProps) {
   }
 
   return (
-    <div className="space-y-1">
-      <button
+    <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
+      <Button
         type="button"
         onClick={handleClick}
         disabled={disabled || loading}
-        className="bg-blue-600 text-white px-4 py-2 rounded text-sm disabled:opacity-50"
+        variant="outlined"
+        startIcon={<NearMeIcon fontSize="small" />}
       >
-        {loading ? "Locating…" : "📍 Near Me"}
-      </button>
-      {error && <p className="text-red-600 text-sm">{error}</p>}
-    </div>
+        {loading ? "Locating…" : "Near Me"}
+      </Button>
+      {error && (
+        <Typography variant="body2" color="error">
+          {error}
+        </Typography>
+      )}
+    </Stack>
   );
 }

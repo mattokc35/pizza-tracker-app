@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import { Auth0Provider } from "@auth0/nextjs-auth0/client";
-import { NavAuth } from "@/components/NavAuth";
+import Container from "@mui/material/Container";
+import Box from "@mui/material/Box";
+import { ThemeRegistry } from "@/lib/ThemeRegistry";
+import { AppHeader } from "@/components/AppHeader";
 import { ConciergeWidget } from "@/components/ConciergeWidget";
 import "./globals.css";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "Pizza Tracker",
@@ -15,26 +21,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="antialiased bg-gray-50 text-gray-900">
-        <Auth0Provider>
-          <header className="border-b bg-white">
-            <nav className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-4">
-              <a href="/" className="font-semibold text-lg">
-                🍕 Pizza Tracker
-              </a>
-              <a href="/pizzerias/new" className="text-sm text-blue-600 hover:underline">
-                Add Pizzeria
-              </a>
-              <a href="/map" className="text-sm text-blue-600 hover:underline">
-                Map
-              </a>
-              <NavAuth />
-            </nav>
-          </header>
-          <main className="max-w-3xl mx-auto px-4 py-6">{children}</main>
-          <ConciergeWidget />
-        </Auth0Provider>
+    <html lang="en" className={inter.variable}>
+      <body className="antialiased">
+        <ThemeRegistry>
+          <Auth0Provider>
+            <AppHeader />
+            <Box component="main" sx={{ minHeight: "calc(100vh - 64px)" }}>
+              <Container maxWidth="lg" sx={{ py: { xs: 3, sm: 4 } }}>
+                {children}
+              </Container>
+            </Box>
+            <ConciergeWidget />
+          </Auth0Provider>
+        </ThemeRegistry>
       </body>
     </html>
   );

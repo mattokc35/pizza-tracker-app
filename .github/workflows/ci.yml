@@ -113,10 +113,22 @@ jobs:
       # already-compiled routes.
       - name: Warm up Next.js dev routes
         run: |
-          for path in / /map /pizzerias/new /preferences \
+          # --retry-connrefused only covers ECONNREFUSED. Right after
+          # `docker compose --wait` returns (frontend/backend have no
+          # healthcheck, so --wait just checks "running"), the dev server
+          # can accept a TCP connection and then reset it (ECONNRESET)
+          # while it's still finishing startup — curl's default --retry
+          # doesn't retry that, so it fails on the very first attempt
+          # with "Connection reset by peer". --retry-all-errors covers it.
+          for url in http://localhost:8001/health http://localhost:3000/; do
+            curl --fail --silent --show-error --retry 60 --retry-delay 2 \
+              --retry-connrefused --retry-all-errors --retry-max-time 180 \
+              --max-time 60 -o /dev/null "$url"
+          done
+          for path in /map /pizzerias/new /preferences \
                       /pizzerias/warmup /pizzerias/warmup/slices/new \
                       /slices/warmup/rate; do
-            curl -s -o /dev/null "http://localhost:3000$path" || true
+            curl -sS -o /dev/null "http://localhost:3000$path"
           done
 
       - name: Run Playwright E2E suite

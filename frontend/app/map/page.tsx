@@ -3,6 +3,15 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import Stack from "@mui/material/Stack";
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import Card from "@mui/material/Card";
+import CardActionArea from "@mui/material/CardActionArea";
+import CardContent from "@mui/material/CardContent";
+import Chip from "@mui/material/Chip";
+import Alert from "@mui/material/Alert";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 
 import type { MapViewport, PizzeriaMapHandle } from "@/components/PizzeriaMap";
 import { NearMeButton, type Coordinates } from "@/components/NearMeButton";
@@ -15,9 +24,23 @@ import { formatAverageRating, formatDistance } from "@/lib/format";
 const PizzeriaMap = dynamic(() => import("@/components/PizzeriaMap"), {
   ssr: false,
   loading: () => (
-    <div className="h-[500px] w-full rounded border bg-gray-100 flex items-center justify-center text-sm text-gray-500">
-      Loading map…
-    </div>
+    <Box
+      sx={{
+        height: 500,
+        width: "100%",
+        borderRadius: 2,
+        border: "1px solid",
+        borderColor: "divider",
+        bgcolor: "background.paper",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Typography variant="body2" color="text.secondary">
+        Loading map…
+      </Typography>
+    </Box>
   ),
 });
 
@@ -44,7 +67,7 @@ export default function MapPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const mapRef = useRef<PizzeriaMapHandle | null>(null);
-  const listItemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const listItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const hasAutoLocatedRef = useRef(false);
 
   useEffect(() => {
@@ -138,37 +161,47 @@ export default function MapPage() {
     viewportTotal != null && viewportTotal > pizzerias.length;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <h1 className="text-2xl font-semibold">Map</h1>
+    <Stack spacing={2.5}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 1,
+        }}
+      >
+        <Typography variant="h4" component="h1">
+          Map
+        </Typography>
         <NearMeButton onLocated={handleNearMe} />
-      </div>
+      </Stack>
 
-      {loadError && <p className="text-red-600 text-sm">{loadError}</p>}
+      {loadError && <Alert severity="error">{loadError}</Alert>}
 
       {viewMode === "zoomed_out" && (
-        <p className="text-sm text-gray-500">
+        <Typography variant="body2" color="text.secondary">
           Zoom in to see pizzerias in this area.
-        </p>
+        </Typography>
       )}
 
       {viewMode === "near_me" && (
-        <p className="text-sm text-gray-500">
+        <Typography variant="body2" color="text.secondary">
           Showing pizzerias within {NEAR_ME_RADIUS_MILES} miles of your
           location, nearest first
           {hasMoreThanShown && " (showing the closest 100 — zoom in to see more)"}
           .
-        </p>
+        </Typography>
       )}
 
       {viewMode === "viewport" && (
-        <p className="text-sm text-gray-500">
+        <Typography variant="body2" color="text.secondary">
           Showing pizzerias in the current map view
           {hasMoreThanShown
             ? ` (closest 100 of ${viewportTotal} — zoom in to see more)`
             : ""}
           .
-        </p>
+        </Typography>
       )}
 
       <PizzeriaMap
@@ -180,38 +213,68 @@ export default function MapPage() {
         onViewportChange={handleViewportChange}
       />
 
-      <ul className="space-y-2">
+      <Stack spacing={1.5}>
         {pizzerias.map((p) => (
-          <li
+          <Card
             key={p.id}
-            ref={(el) => {
+            variant="outlined"
+            ref={(el: HTMLDivElement | null) => {
               if (el) listItemRefs.current.set(p.id, el);
               else listItemRefs.current.delete(p.id);
             }}
-            className={`border rounded p-3 bg-white cursor-pointer transition-colors ${
-              selectedId === p.id ? "border-blue-500 ring-2 ring-blue-200" : ""
-            }`}
-            onClick={() => handleSelectFromList(p.id)}
+            sx={{
+              borderColor: selectedId === p.id ? "primary.main" : "divider",
+              boxShadow:
+                selectedId === p.id ? "0 0 0 2px rgba(245,166,35,0.25)" : undefined,
+            }}
           >
-            <Link
-              href={`/pizzerias/${p.id}`}
-              className="font-medium text-blue-700 hover:underline"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {p.name}
-            </Link>
-            {p.address && <p className="text-sm text-gray-500">{p.address}</p>}
-            <p className="text-sm text-gray-500">
-              {formatAverageRating(p.average_rating)}
-            </p>
-            {p.distance_miles != null && (
-              <p className="text-sm text-gray-400">
-                {formatDistance(p.distance_miles)}
-              </p>
-            )}
-          </li>
+            <CardActionArea onClick={() => handleSelectFromList(p.id)}>
+              <CardContent
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 2,
+                  "&:last-child": { pb: 2 },
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography
+                    component={Link}
+                    href={`/pizzerias/${p.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    variant="subtitle1"
+                    sx={{
+                      fontWeight: 700,
+                      color: "text.primary",
+                      textDecoration: "none",
+                      "&:hover": { textDecoration: "underline" },
+                    }}
+                  >
+                    {p.name}
+                  </Typography>
+                  {p.address && (
+                    <Typography variant="body2" color="text.secondary" noWrap>
+                      {p.address}
+                    </Typography>
+                  )}
+                  {p.distance_miles != null && (
+                    <Typography variant="caption" color="text.secondary">
+                      {formatDistance(p.distance_miles)}
+                    </Typography>
+                  )}
+                </Box>
+                <Chip
+                  label={formatAverageRating(p.average_rating)}
+                  size="small"
+                  color={p.average_rating != null ? "primary" : "default"}
+                  variant={p.average_rating != null ? "filled" : "outlined"}
+                />
+                <ChevronRightIcon sx={{ color: "text.secondary" }} />
+              </CardContent>
+            </CardActionArea>
+          </Card>
         ))}
-      </ul>
-    </div>
+      </Stack>
+    </Stack>
   );
 }

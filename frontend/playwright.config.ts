@@ -37,6 +37,14 @@ export default defineConfig({
   // per-route compilation (this stack doesn't run a production build)
   // can make a route's first hit slow, especially on CI runners.
   timeout: 45_000,
+  // `expect(...).toBeVisible()` etc. default to a 5s poll timeout, which is
+  // too short for the same on-demand-compile slowness `actionTimeout` above
+  // accounts for (e.g. the first hit of a route after a redirect can take
+  // several seconds to compile under `next dev`). Match it to actionTimeout
+  // so assertions get the same grace period as actions.
+  expect: {
+    timeout: 45_000,
+  },
   use: {
     baseURL,
     trace: "retain-on-failure",
