@@ -318,7 +318,16 @@ resource "aws_ecs_task_definition" "frontend" {
       essential    = true
       portMappings = [{ containerPort = 3000, protocol = "tcp" }]
       environment = concat([
-        { name = "NEXT_PUBLIC_API_URL", value = var.backend_public_url },
+        # NOTE: this is a *runtime* container env var, but
+        # `NEXT_PUBLIC_*` vars are inlined into the browser bundle at
+        # Next.js *build* time (see the Docker build-arg of the same
+        # name in frontend/Dockerfile.prod / .github/workflows/deploy.yml,
+        # which is what the browser actually uses). This entry is kept so
+        # the name matches that build-time value for anyone inspecting
+        # the running task, and in case any server-only code reads it
+        # directly at runtime, but it does not affect the already-built
+        # client bundle.
+        { name = "NEXT_PUBLIC_API_BASE_URL", value = var.backend_public_url },
         { name = "API_URL", value = var.backend_public_url },
         { name = "NEXT_PUBLIC_AUTH_STUB_MODE", value = tostring(var.auth_stub_mode) },
         { name = "APP_BASE_URL", value = var.frontend_public_url },

@@ -13,17 +13,21 @@
 // container itself — not the backend container. `API_URL` (server-only,
 // set to the `backend` service name in docker-compose.yml) is used there.
 // Client components (e.g. the "Add Pizzeria"/rating forms) run in the
-// browser, where only `NEXT_PUBLIC_API_URL` (pointing at the host-mapped
-// port) is reachable.
+// browser, where only `NEXT_PUBLIC_API_BASE_URL` (pointing at the
+// host-mapped port locally, or the public CloudFront backend domain in
+// deployed environments — see `frontend/Dockerfile.prod` and
+// `.github/workflows/deploy.yml`) is reachable. This must be the same
+// name Next.js inlines into the browser bundle at build time, which is
+// why it's a Docker *build* arg, not just a runtime container env var.
 function resolveBaseUrl(): string {
   if (typeof window === "undefined") {
     return (
       process.env.API_URL ??
-      process.env.NEXT_PUBLIC_API_URL ??
+      process.env.NEXT_PUBLIC_API_BASE_URL ??
       "http://localhost:8000"
     );
   }
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
 
 async function getAuthHeader(): Promise<Record<string, string>> {

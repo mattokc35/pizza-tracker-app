@@ -21,7 +21,7 @@ export default async function HomePage() {
     pizzerias = await listPizzerias();
   } catch {
     loadError =
-      "Could not reach the backend API. Is it running at NEXT_PUBLIC_API_URL?";
+      "Could not reach the backend API. Is it running at NEXT_PUBLIC_API_BASE_URL?";
   }
 
   return (
