@@ -79,13 +79,23 @@ export function ConciergeWidget() {
         <Paper
           elevation={8}
           sx={{
-            mb: 1.5,
-            width: 320,
-            height: "32rem",
+            // Below `sm` (600px) — the same mobile breakpoint used by
+            // AppHeader — a 320px-wide floating card either overflows the
+            // viewport or leaves awkward slivers of page around it, and a
+            // fixed 32rem height can get clipped on short phone screens.
+            // Standard mobile chat-widget UX (same pattern MUI's own
+            // fullScreen Dialog recipe uses) is to go full-screen instead
+            // of staying a small floating card.
+            position: { xs: "fixed", sm: "static" },
+            inset: { xs: 0, sm: "auto" },
+            mb: { xs: 0, sm: 1.5 },
+            width: { xs: "100%", sm: 320 },
+            height: { xs: "100%", sm: "32rem" },
             display: "flex",
             flexDirection: "column",
-            borderRadius: 3,
+            borderRadius: { xs: 0, sm: 3 },
             overflow: "hidden",
+            zIndex: (t) => t.zIndex.modal,
           }}
         >
           <Stack
@@ -183,11 +193,14 @@ export function ConciergeWidget() {
         </Paper>
       )}
 
+      {/* On mobile the open chat panel is full-screen and already has its
+          own close (X) button, so hide the FAB underneath it rather than
+          let it float awkwardly over full-screen content. */}
       <Fab
         color="primary"
         onClick={() => setOpen((v) => !v)}
         aria-label="Toggle pizza concierge chat"
-        sx={{ fontSize: 22 }}
+        sx={{ fontSize: 22, display: open ? { xs: "none", sm: "inline-flex" } : "inline-flex" }}
       >
         🍕
       </Fab>
