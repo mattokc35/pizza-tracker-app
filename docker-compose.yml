@@ -122,8 +122,11 @@ services:
       - path: ./frontend/.env.local
         required: false
     environment:
-      # Browser-side fetches go through the host-mapped port.
-      NEXT_PUBLIC_API_URL: http://localhost:8001
+      # Browser-side fetches go through the host-mapped port. Named to
+      # match the deployed environments' build-time var (see
+      # frontend/Dockerfile.prod, .github/workflows/deploy.yml) so
+      # frontend/lib/api.ts only needs to read one env var name.
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8001
       # Server Component fetches run inside this container, so they must
       # reach the backend via its service name, not "localhost".
       API_URL: http://backend:8000
