@@ -391,7 +391,19 @@ export interface UserProfile {
 export async function getMe(): Promise<Me | null> {
   try {
     return await request<Me>(`/me`);
-  } catch {
+  } catch (err) {
+    // useCurrentUser() only calls getMe() once useAuthUser() already
+    // reports a logged-in user, so a failure here isn't the expected
+    // "logged out" case — it usually means the frontend and backend auth
+    // modes are out of sync (e.g. NEXT_PUBLIC_AUTH_STUB_MODE="true" but the
+    // backend's AUTH_STUB_MODE is "false", often from a stray local
+    // backend/.env left over from an abandoned real-Auth0 setup attempt).
+    // Swallowing this completely used to make every login-gated feature
+    // (Concierge widget, recommendations, etc) silently vanish with no way
+    // to tell why, so at least surface it in the console during local dev.
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("getMe() failed; treating the user as logged out:", err);
+    }
     return null;
   }
 }
